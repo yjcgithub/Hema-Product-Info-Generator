@@ -1,7 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 配置 ======
-const COLORS = ['#1890ff', '#52c41a', '#722ed1', '#faad14', '#ff4d4f', '#13c2c2', '#eb2f96', '#fa8c16'];
-
-// ====== DOM 引用 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
 const dom = {
     refreshBtn: document.getElementById('refreshBtn'),
     resetBtn: document.getElementById('resetBtn'),
@@ -72,17 +69,10 @@ const dom = {
 };
 
 // ====== 登录状态 ======
-const _lsToken = localStorage.getItem('adminToken');
-const _ssToken = sessionStorage.getItem('adminToken');
-let adminToken = _lsToken || _ssToken || '';
-let tokenExpiresAt = parseInt(localStorage.getItem('adminTokenExpiresAt') || sessionStorage.getItem('adminTokenExpiresAt')) || 0;
-let rememberLogin = !!_lsToken;
+let adminToken = readAdminToken();
+let tokenExpiresAt = readAdminTokenExpiresAt();
+let rememberLogin = !!localStorage.getItem('adminToken');
 let countdownTimer = null;
-
-// 获取当前登录态使用的存储
-function getAuthStorage() {
-    return rememberLogin ? localStorage : sessionStorage;
-}
 
 // ====== 自动刷新倒计时 ======
 const REFRESH_INTERVAL = 60;
@@ -345,12 +335,7 @@ function doLogin() {
         dom.loginConfirmBtn.disabled = true;
         dom.loginConfirmBtn.textContent = '登录中...';
     }
-    fetch(API_BASE + '/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: password })
-    })
-    .then(r => r.json().catch(() => ({ success: false, message: '登录失败' })))
+    requestAdminLogin(password)
     .then(data => {
         if (dom.loginConfirmBtn) {
             dom.loginConfirmBtn.disabled = false;
@@ -360,9 +345,7 @@ function doLogin() {
             adminToken = data.token;
             tokenExpiresAt = data.expiresAt;
             rememberLogin = !!(dom.rememberLoginCb && dom.rememberLoginCb.checked);
-            const storage = getAuthStorage();
-            storage.setItem('adminToken', data.token);
-            storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
+            persistAdminSession(data.token, data.expiresAt, rememberLogin);
             if (dom.loginModalMsg) {
                 dom.loginModalMsg.textContent = '登录成功';
                 dom.loginModalMsg.className = 'login-modal-msg success';
@@ -393,10 +376,7 @@ function doLogin() {
 // ====== 登出 ======
 function logout() {
     if (!confirm('确认退出登录？')) return;
-    fetch(API_BASE + '/auth/logout', {
-        method: 'POST',
-        headers: { 'X-Admin-Token': adminToken }
-    }).catch(() => {});
+    requestAdminLogout(adminToken);
     clearAuthState();
     showToast('已登出', 'success');
 }
@@ -497,10 +477,7 @@ function clearAuthState() {
     adminToken = '';
     tokenExpiresAt = 0;
     rememberLogin = false;
-    sessionStorage.removeItem('adminToken');
-    sessionStorage.removeItem('adminTokenExpiresAt');
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminTokenExpiresAt');
+    clearAdminSession();
     if (dom.loginStatus) dom.loginStatus.style.display = 'none';
         closeResetModal();
     stopCountdown();
@@ -899,23 +876,6 @@ function getBeijingDateStr() {
 }
 
 // ====== 工具函数 ======
-function getBeijingNow() {
-    const now = new Date();
-    const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-    return new Date(utcMs + 8 * 3600000);
-}
-
-function formatBeijingDate(d) {
-    const pad = n => String(n).padStart(2, '0');
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-}
-
-function formatDateTime(d) {
-    const pad = n => String(n).padStart(2, '0');
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
-           pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-}
-
 function formatDuration(ms) {
     if (ms < 0) return '-';
     const sec = Math.floor(ms / 1000);
@@ -934,15 +894,6 @@ function getColorByValue(val, max) {
     if (ratio > 0.5) return '#faad14';
     if (ratio > 0.25) return '#1890ff';
     return '#52c41a';
-}
-
-function escapeHtml(str) {
-    return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
 }
 
 // ====== 加载日志日期列表 ======

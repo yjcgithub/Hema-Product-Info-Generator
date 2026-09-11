@@ -1,4 +1,4 @@
-﻿let currentData = [];
+let currentData = [];
 
 // --- Toast 提示（与 data-management 页面风格一致） ---
 function showToast(message, type) {
@@ -13,11 +13,7 @@ function showToast(message, type) {
 }
 
 function getApiBase() {
-    const inputVal = "https://api.yjmc.xyz/api";
-    if (inputVal) {
-        return inputVal.replace(/\/$/, '');
-    }
-    return window.location.origin + '/api';
+    return 'https://api.yjmc.xyz/api';
 }
 
 function toggleSection(id) {

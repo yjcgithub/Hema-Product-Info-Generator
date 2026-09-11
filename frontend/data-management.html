@@ -5,14 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>数据管理 - 条码生成器</title>
     <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <link rel="preconnect" href="https://api.yjmc.xyz" crossorigin>
+    <link rel="preconnect" href="https://zh.yjmc.xyz">
     <!-- 缓存版本控制 -->
     <script>
         window.__API_BASE__ = 'https://api.yjmc.xyz/api';
         window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
         document.write('<link rel="stylesheet" href="data-management.css?t=' + window.__APP_VERSION__ + '">');
     </script>
-    <!-- SheetJS 用于解析 Excel/CSV 文件 -->
-    <script src="libs/xlsx.full.min.js"></script>
+    <!-- SheetJS（xlsx.full.min.js，约 860KB）改为页面空闲时后台加载，不阻塞首屏 -->
 </head>
 <body>
     <div class="container">

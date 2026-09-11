@@ -1,4 +1,5 @@
-﻿const crypto = require('crypto');
+const crypto = require('crypto');
+const { getClientIp } = require('./logger');
 
 function parseScryptHash(hashStr) {
   if (!hashStr || typeof hashStr !== 'string') return null;
@@ -48,11 +49,6 @@ function createAuth(ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_
   const loginFailTracker = new Map();
   const MAX_LOGIN_TRACKER = 1000;
 
-  function getClientFingerprint(req) {
-    const xff = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    return xff || req.connection?.remoteAddress || req.socket?.remoteAddress || 'unknown';
-  }
-
   function checkLoginLock(ip) {
     const rec = loginFailTracker.get(ip);
     if (!rec) return { locked: false };
@@ -69,7 +65,6 @@ function createAuth(ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_
       rec = { fails: 0, lockedUntil: 0, firstFailAt: now };
     }
     rec.fails += 1;
-    rec.firstFailAt = rec.firstFailAt || now;
     if (rec.fails >= LOGIN_MAX_FAILS) {
       rec.lockedUntil = now + LOGIN_LOCK_MS;
       rec.fails = 0;
@@ -135,7 +130,7 @@ function createAuth(ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_
     if (!provided) {
       return res.status(401).json({ success: false, message: '未提供管理口令或会话令牌' });
     }
-    const ip = getClientFingerprint(req);
+    const ip = getClientIp(req);
     const lock = checkLoginLock(ip);
     if (lock.locked) {
       return res.status(429).json({
@@ -156,7 +151,7 @@ function createAuth(ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_
     if (!hasAdminPassword()) {
       return res.status(503).json({ success: false, message: '服务端未配置管理口令' });
     }
-    const ip = getClientFingerprint(req);
+    const ip = getClientIp(req);
     const lock = checkLoginLock(ip);
     if (lock.locked) {
       res.header('Retry-After', String(lock.retryAfter));
@@ -188,7 +183,7 @@ function createAuth(ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_
       });
     }
     recordLoginFail(ip);
-    const rec = loginFailTracker.get(ip) || { fails: 1, lockedUntil: 0 };
+    const rec = loginFailTracker.get(ip);
     const remaining = Math.max(0, LOGIN_MAX_FAILS - rec.fails);
     return res.status(401).json({
       success: false,
@@ -237,7 +232,5 @@ function createAuth(ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_
 }
 
 module.exports = {
-  createAuth,
-  parseScryptHash,
-  verifyPassword
+  createAuth
 };

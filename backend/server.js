@@ -1,11 +1,11 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-const { logAccess, logAction, logError, readLogs, getLogDates, getLogDateStr, getClientIp, cleanupOldLogs, LOG_RETENTION_DAYS } = require(path.join(__dirname, 'logger'));
+const { logAccess, logAction, logError, readLogs, getLogDates, getLogDateStr, cleanupOldLogs } = require(path.join(__dirname, 'logger'));
 const { createAuth } = require(path.join(__dirname, 'auth'));
 
 const app = express();
@@ -20,7 +20,7 @@ const SESSION_TTL = parseInt(process.env.SESSION_TTL) || 7200; // 会话有效�
 const LOGIN_MAX_FAILS = parseInt(process.env.LOGIN_MAX_FAILS) || 5;
 const LOGIN_LOCK_MS = (parseInt(process.env.LOGIN_LOCK_SECONDS) || 300) * 1000;
 
-const { hasAdminPassword, requireAdmin, loginHandler, logoutHandler, sessionHandler, SCRYPT_META, adminSessions, loginFailTracker, cleanupSessions } = createAuth(
+const { hasAdminPassword, requireAdmin, loginHandler, logoutHandler, sessionHandler, SCRYPT_META } = createAuth(
   ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, SESSION_TTL
 );
 
@@ -642,13 +642,11 @@ app.use((req, res, next) => {
     return next();
   }
 
-  const now = stats.lastActiveTime;
   const today = getTodayStr();
   const hour = getHourStr();
   const reqPath = req.path;
 
   stats.totalRequests++;
-  stats.lastActiveTime = now;
 
   if (!stats.dailyStats[today]) {
     stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, barcodeGenerated: 0, errors: 0 };
@@ -1009,12 +1007,74 @@ app.post('/api/auth/login', loginHandler);
 app.post('/api/auth/logout', logoutHandler);
 app.get('/api/auth/session', sessionHandler);
 
+// 通用异步防抖保存器：2 秒内多次变更合并为一次落盘（temp + rename 原子写，防止写入中途损坏）
+function createDebouncedWriter(filePath, getData, label) {
+  let timer = null;
+  let dirty = false;
+
+  function writeNow(cb) {
+    try {
+      const tmp = filePath + '.tmp';
+      fs.writeFile(tmp, JSON.stringify(getData()), 'utf-8', (err) => {
+        if (err) {
+          console.error(`[${label}] 写入失败:`, err.message);
+          if (cb) cb(err);
+          return;
+        }
+        fs.rename(tmp, filePath, (err2) => {
+          if (err2) console.error(`[${label}] 重命名失败:`, err2.message);
+          if (cb) cb(err2);
+        });
+      });
+    } catch (err) {
+      console.error(`[${label}] 保存失败:`, err.message);
+      if (cb) cb(err);
+    }
+  }
+
+  function save() {
+    dirty = true;
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (!dirty) return;
+      dirty = false;
+      writeNow();
+    }, 2000);
+  }
+
+  return { save };
+}
+
+// 稳定 Top-K 选择：按 cmp 升序保留前 k 个，键相等时保持输入顺序。
+// 与「稳定排序后 slice(0, k)」结果等价，但避免对全部候选项做 O(m log m) 全量排序。
+function selectTopK(arr, k, cmp) {
+  if (k <= 0 || arr.length === 0) return [];
+  // 需要全部结果时直接稳定排序，避免大 k 下插入位移退化为 O(m²)
+  if (k >= arr.length) return arr.slice().sort(cmp);
+  const top = [];
+  for (let i = 0; i < arr.length; i++) {
+    const c = arr[i];
+    // 在已选序列中定位插入点：跳过所有「应排在 c 之后」的元素，相等者之后插入以保持稳定
+    let pos = top.length;
+    while (pos > 0 && cmp(top[pos - 1], c) > 0) pos--;
+    if (top.length < k) {
+      top.splice(pos, 0, c);
+    } else if (pos < k) {
+      top.splice(pos, 0, c);
+      top.pop();
+    }
+  }
+  return top;
+}
+
 function createProductStore(fileName) {
   let data = [];
   let lastUpdated = 0;
   // ====== 内存索引：O(1) 查询 barcode / code ======
   let barcodeIndex = new Map();  // barcode -> item 引用
   let codeIndex = new Map();     // code   -> item[] 引用
+  let suffixIndex = new Map();   // barcode 后 4 位 -> item[] 引用（4 位短输入 O(1) 匹配）
 
   // ====== 规范化/小写预计算缓存（WeakMap：随 item 对象 GC，无内存泄漏） ======
   const normCache = new WeakMap();
@@ -1084,57 +1144,11 @@ function createProductStore(fileName) {
   }
 
   // 黑名单异步防抖合并写
-  let blacklistSaveTimer = null;
-  let blacklistSaveDirty = false;
-
-  function doSaveBlacklist(cb) {
-    try {
-      const p = path.join(__dirname, blacklistFile);
-      const tmp = p + '.tmp';
-      const content = JSON.stringify(blacklist);
-      fs.writeFile(tmp, content, 'utf-8', (err) => {
-        if (err) {
-          console.error(`[${blacklistFile}] 写入失败:`, err.message);
-          if (cb) cb(err);
-          return;
-        }
-        fs.rename(tmp, p, (err2) => {
-          if (err2) console.error(`[${blacklistFile}] 重命名失败:`, err2.message);
-          if (cb) cb(err2);
-        });
-      });
-    } catch (err) {
-      console.error(`[${blacklistFile}] 保存失败:`, err.message);
-      if (cb) cb(err);
-    }
-  }
-
-  function scheduleSaveBlacklist() {
-    blacklistSaveDirty = true;
-    if (blacklistSaveTimer) return;
-    blacklistSaveTimer = setTimeout(() => {
-      blacklistSaveTimer = null;
-      if (!blacklistSaveDirty) return;
-      blacklistSaveDirty = false;
-      doSaveBlacklist();
-    }, 2000);
-  }
-
-  function flushBlacklistSave(cb) {
-    if (blacklistSaveTimer) {
-      clearTimeout(blacklistSaveTimer);
-      blacklistSaveTimer = null;
-    }
-    if (!blacklistSaveDirty) {
-      if (cb) process.nextTick(cb, null);
-      return;
-    }
-    blacklistSaveDirty = false;
-    doSaveBlacklist(cb);
-  }
+  const blacklistWriter = createDebouncedWriter(
+    path.join(__dirname, blacklistFile), () => blacklist, blacklistFile);
 
   function saveBlacklist() {
-    scheduleSaveBlacklist();
+    blacklistWriter.save();
   }
 
   // 判断是否命中黑名单：条码/编码精确匹配，名称模糊（包含）匹配（忽略空格与零宽字符）
@@ -1189,10 +1203,33 @@ function createProductStore(fileName) {
     return { success: true, total: blacklist.length, data: getBlacklist() };
   }
 
+  // barcode 后 4 位键（与 findBySuffix 的 endsWith 语义一致；长度不足 4 位不建索引）
+  function suffixKeyOf(item) {
+    const b = String(item.barcode || '').toLowerCase();
+    return b.length >= 4 ? b.slice(-4) : '';
+  }
+  function addToSuffixIndex(item) {
+    const k = suffixKeyOf(item);
+    if (!k) return;
+    let arr = suffixIndex.get(k);
+    if (!arr) { arr = []; suffixIndex.set(k, arr); }
+    arr.push(item);
+  }
+  function removeFromSuffixIndex(item) {
+    const k = suffixKeyOf(item);
+    if (!k) return;
+    const arr = suffixIndex.get(k);
+    if (!arr) return;
+    const i = arr.indexOf(item);
+    if (i >= 0) arr.splice(i, 1);
+    if (arr.length === 0) suffixIndex.delete(k);
+  }
+
   // 从 data 数组重建索引（load / replaceAll / merge / restoreSnapshot 后调用）
   function rebuildIndexes() {
     barcodeIndex = new Map();
     codeIndex = new Map();
+    suffixIndex = new Map();
     for (const item of data) {
       const bc = String(item.barcode).trim();
       const co = String(item.code).trim();
@@ -1200,6 +1237,7 @@ function createProductStore(fileName) {
       if (!barcodeIndex.has(bc)) barcodeIndex.set(bc, item);
       if (!codeIndex.has(co)) codeIndex.set(co, []);
       codeIndex.get(co).push(item);
+      addToSuffixIndex(item);
     }
   }
 
@@ -1209,6 +1247,7 @@ function createProductStore(fileName) {
     const co = String(item.code).trim();
     if (!codeIndex.has(co)) codeIndex.set(co, []);
     codeIndex.get(co).push(item);
+    addToSuffixIndex(item);
   }
 
   // 单条从索引移除
@@ -1221,6 +1260,7 @@ function createProductStore(fileName) {
       if (i >= 0) arr.splice(i, 1);
       if (arr.length === 0) codeIndex.delete(co);
     }
+    removeFromSuffixIndex(item);
   }
 
   function load() {
@@ -1301,13 +1341,9 @@ function createProductStore(fileName) {
   function findBySuffix(suffix) {
     const s = String(suffix).trim().toLowerCase();
     if (!s) return null;
-    const matches = [];
-    for (let i = 0; i < data.length; i++) {
-      const item = data[i];
-      const n = getNorm(item);
-      if (n.barcodeL.endsWith(s)) matches.push(item);
-    }
-    if (matches.length === 0) return null;
+    // 走「条码后 4 位」索引，避免全表扫描
+    const matches = suffixIndex.get(s);
+    if (!matches || matches.length === 0) return null;
     // 同编码去重
     const seenCodes = new Set();
     const unique = [];
@@ -1352,151 +1388,76 @@ function createProductStore(fileName) {
   function search(keyword, limit, getWeight) {
     const kw = String(keyword).trim().toLowerCase();
     if (!kw) return { total: 0, data: [] };
+    const hasWeight = typeof getWeight === 'function';
 
-    const results = [];
+    // 一次遍历完成：过滤 + 同编码去重（保留首次出现）+ 预计算排序键
+    // 预计算避免比较器内反复 getNorm/indexOf（原实现每次比较都重算）
+    const seenCodes = new Set();
+    const candidates = [];
     for (let i = 0; i < data.length; i++) {
       const item = data[i];
-      if (getNorm(item).nameL.includes(kw)) results.push(item);
+      const n = getNorm(item);
+      if (!n.nameL.includes(kw)) continue;
+      if (seenCodes.has(n.codeT)) continue;
+      seenCodes.add(n.codeT);
+      candidates.push({
+        item: item,
+        idx: n.nameL.indexOf(kw),
+        weight: hasWeight ? (getWeight(item) || 0) : 0
+      });
     }
-
-    const seenCodes = new Set();
-    const uniqueResults = [];
-    for (let i = 0; i < results.length; i++) {
-      const item = results[i];
-      const ct = getNorm(item).codeT;
-      if (!seenCodes.has(ct)) {
-        seenCodes.add(ct);
-        uniqueResults.push(item);
-      }
-    }
-
-    uniqueResults.sort((a, b) => {
-      const nameA = getNorm(a).nameL;
-      const nameB = getNorm(b).nameL;
-      const idxA = nameA.indexOf(kw);
-      const idxB = nameB.indexOf(kw);
-      if (idxA !== idxB) return idxA - idxB;
-      if (typeof getWeight === 'function') {
-        const weightDiff = (getWeight(b) || 0) - (getWeight(a) || 0);
-        if (weightDiff !== 0) return weightDiff;
-      }
-      return 0;
-    });
 
     const lim = parseInt(limit) || 20;
-    const limited = uniqueResults.slice(0, lim);
-    return { total: uniqueResults.length, data: limited };
+    // 只需前 lim 条：稳定 Top-K 选择替代全量排序
+    const top = selectTopK(candidates, lim, function (a, b) {
+      if (a.idx !== b.idx) return a.idx - b.idx;
+      return b.weight - a.weight;
+    });
+    return { total: candidates.length, data: top.map(function (c) { return c.item; }) };
   }
 
   function searchByBarcodeOrCode(keyword, limit, getWeight) {
     const kw = String(keyword).trim().toLowerCase();
     if (!kw) return { total: 0, data: [] };
+    const hasWeight = typeof getWeight === 'function';
+    // 4 位数字输入：条码后四位结尾匹配最高优先
+    const suffixMode = /^\d{4}$/.test(kw);
 
-    const results = [];
+    // 一次遍历完成：过滤 + 同编码去重（保留首次出现）+ 预计算排序键
+    const seenCodes = new Set();
+    const candidates = [];
     for (let i = 0; i < data.length; i++) {
       const item = data[i];
       const n = getNorm(item);
-      if (n.barcodeL.includes(kw) || n.codeL.includes(kw)) results.push(item);
+      const bcIdx = n.barcodeL.indexOf(kw);
+      const coIdx = n.codeL.indexOf(kw);
+      if (bcIdx < 0 && coIdx < 0) continue;
+      if (seenCodes.has(n.codeT)) continue;
+      seenCodes.add(n.codeT);
+      candidates.push({
+        item: item,
+        end: suffixMode && n.barcodeL.endsWith(kw) ? 0 : 1,
+        idx: Math.min(bcIdx >= 0 ? bcIdx : Infinity, coIdx >= 0 ? coIdx : Infinity),
+        weight: hasWeight ? (getWeight(item) || 0) : 0
+      });
     }
-
-    const seenCodes = new Set();
-    const uniqueResults = [];
-    for (let i = 0; i < results.length; i++) {
-      const item = results[i];
-      const ct = getNorm(item).codeT;
-      if (!seenCodes.has(ct)) {
-        seenCodes.add(ct);
-        uniqueResults.push(item);
-      }
-    }
-
-    // 4 位数字输入：条码后四位结尾匹配最高优先
-    const suffixMode = /^\d{4}$/.test(kw);
-    uniqueResults.sort((a, b) => {
-      const na = getNorm(a);
-      const nb = getNorm(b);
-      if (suffixMode) {
-        const endA = na.barcodeL.endsWith(kw) ? 0 : 1;
-        const endB = nb.barcodeL.endsWith(kw) ? 0 : 1;
-        if (endA !== endB) return endA - endB;
-      }
-      const idxA = Math.min(
-        na.barcodeL.indexOf(kw) >= 0 ? na.barcodeL.indexOf(kw) : Infinity,
-        na.codeL.indexOf(kw) >= 0 ? na.codeL.indexOf(kw) : Infinity
-      );
-      const idxB = Math.min(
-        nb.barcodeL.indexOf(kw) >= 0 ? nb.barcodeL.indexOf(kw) : Infinity,
-        nb.codeL.indexOf(kw) >= 0 ? nb.codeL.indexOf(kw) : Infinity
-      );
-      if (idxA !== idxB) return idxA - idxB;
-      if (typeof getWeight === 'function') {
-        const weightDiff = (getWeight(b) || 0) - (getWeight(a) || 0);
-        if (weightDiff !== 0) return weightDiff;
-      }
-      return 0;
-    });
 
     const lim = parseInt(limit) || 20;
-    const limited = uniqueResults.slice(0, lim);
-    return { total: uniqueResults.length, data: limited };
+    const top = selectTopK(candidates, lim, function (a, b) {
+      if (a.end !== b.end) return a.end - b.end;
+      if (a.idx !== b.idx) return a.idx - b.idx;
+      return b.weight - a.weight;
+    });
+    return { total: candidates.length, data: top.map(function (c) { return c.item; }) };
   }
 
-  // 原子写回 JSON 文件（temp + rename，防止写入中途损坏）
-  // 异步防抖合并写：2 秒内多次变更合并为一次落盘，避免频繁同步写阻塞事件循环
-  let saveStoreTimer = null;
-  let saveStoreDirty = false;
-
-  function doSaveStore(cb) {
-    try {
-      const jsonPath = path.join(__dirname, fileName);
-      const tmpPath = jsonPath + '.tmp';
-      const content = JSON.stringify(data);
-      fs.writeFile(tmpPath, content, 'utf-8', (err) => {
-        if (err) {
-          console.error(`[${fileName}] 写入失败:`, err.message);
-          if (cb) cb(err);
-          return;
-        }
-        fs.rename(tmpPath, jsonPath, (err2) => {
-          if (err2) {
-            console.error(`[${fileName}] 重命名失败:`, err2.message);
-          }
-          if (cb) cb(err2);
-        });
-      });
-    } catch (err) {
-      console.error(`[${fileName}] 保存失败:`, err.message);
-      if (cb) cb(err);
-    }
-  }
-
-  function flushSaveStore(cb) {
-    if (saveStoreTimer) {
-      clearTimeout(saveStoreTimer);
-      saveStoreTimer = null;
-    }
-    if (!saveStoreDirty) {
-      if (cb) process.nextTick(cb, null);
-      return;
-    }
-    saveStoreDirty = false;
-    doSaveStore(cb);
-  }
-
-  function scheduleSaveStore() {
-    saveStoreDirty = true;
-    if (saveStoreTimer) return;
-    saveStoreTimer = setTimeout(() => {
-      saveStoreTimer = null;
-      if (!saveStoreDirty) return;
-      saveStoreDirty = false;
-      doSaveStore();
-    }, 2000);
-  }
+  // 数据文件异步防抖合并写（temp + rename 原子写，防止写入中途损坏）
+  const dataWriter = createDebouncedWriter(
+    path.join(__dirname, fileName), () => data, fileName);
 
   function save() {
     lastUpdated = Date.now();
-    scheduleSaveStore();
+    dataWriter.save();
   }
 
   // 保存快照到 snapshots/ 目录，保留最近 N 条
@@ -1805,23 +1766,28 @@ function createProductStore(fileName) {
       }
     }
     const order = String(sort || 'asc').toLowerCase();
-    if (order === 'desc') {
-      filtered = filtered.slice().reverse();
-    }
     const total = filtered.length;
     const p = Math.max(1, parseInt(page) || 1);
     const ps = Math.max(1, parseInt(pageSize) || 50);
     const start = (p - 1) * ps;
-    const pageData = filtered.slice(start, start + ps);
+    let pageData;
+    if (order === 'desc') {
+      // 逆序分页：直接从尾部截取，避免对全量数组 slice().reverse() 的整表复制
+      const end = Math.max(0, total - start);
+      const begin = Math.max(0, end - ps);
+      pageData = filtered.slice(begin, end).reverse();
+    } else {
+      pageData = filtered.slice(start, start + ps);
+    }
     return { total, page: p, pageSize: ps, data: pageData, sort: order };
   }
 
   load();
 
   return { load, getAll, count, getInfo, findByBarcode, findByCode, query, search, searchByBarcodeOrCode,
-           save, flushSave: flushSaveStore, snapshot, throttledSnapshot, listSnapshots, restoreSnapshot, diffSnapshot,
+           save, snapshot, throttledSnapshot, listSnapshots, restoreSnapshot, diffSnapshot,
            add, remove, update, replaceAll, merge, list, normalize, isValidItem,
-           getBlacklist, addBlacklist, removeBlacklist, flushBlacklistSave };
+           getBlacklist, addBlacklist, removeBlacklist };
 }
 
 const productsStore = createProductStore('products.json');
@@ -2188,29 +2154,10 @@ if (FRONTEND_URL) {
 }
 
 app.get('/api/version', (req, res) => {
-  const productsInfo = productsStore.getInfo();
-  const productsSInfo = productsSStore.getInfo();
-  res.json({
-    success: true,
-    version: appVersion,
-    files: { ...fileHashes },
-    data: {
-      products: {
-        count: productsInfo.count,
-        lastUpdated: productsInfo.lastUpdated
-      },
-      products_s: {
-        count: productsSInfo.count,
-        lastUpdated: productsSInfo.lastUpdated
-      }
-    }
-  });
+  res.json(Object.assign({ success: true }, buildVersionPayload()));
 });
 
 app.get('/api/version/stream', (req, res) => {
-  if (req.headers.accept && /text\/event-stream/i.test(req.headers.accept) === false && req.header && req.header('Accept') === undefined) {
-    // 允许显式未指定 Accept 的调用方以 SSE 响应
-  }
   res.socket && res.socket.setTimeout && res.socket.setTimeout(0);
   req.socket && req.socket.setTimeout && req.socket.setTimeout(0);
   res.writeHead(200, {
@@ -2341,7 +2288,7 @@ function loadAnnouncement() {
         const migrated = normalizeAnnouncement(raw);
         announcements = [migrated];
         console.log(`[公告] 已从单条格式迁移为多公告格式`);
-        scheduleSaveAnnouncement();
+        saveAnnouncement();
       } else if (raw && Array.isArray(raw.announcements)) {
         announcements = raw.announcements.map(o => normalizeAnnouncement(o)).filter(a => a.id);
       }
@@ -2356,57 +2303,11 @@ function loadAnnouncement() {
 }
 
 // 公告异步防抖合并写
-let announcementSaveTimer = null;
-let announcementSaveDirty = false;
-
-function doSaveAnnouncement(cb) {
-  try {
-    const p = path.join(__dirname, ANNOUNCEMENT_FILE);
-    const tmp = p + '.tmp';
-    const content = JSON.stringify(announcements);
-    fs.writeFile(tmp, content, 'utf-8', (err) => {
-      if (err) {
-        console.error('[公告] 写入失败:', err.message);
-        if (cb) cb(err);
-        return;
-      }
-      fs.rename(tmp, p, (err2) => {
-        if (err2) console.error('[公告] 重命名失败:', err2.message);
-        if (cb) cb(err2);
-      });
-    });
-  } catch (err) {
-    console.error('[公告] 保存失败:', err.message);
-    if (cb) cb(err);
-  }
-}
-
-function scheduleSaveAnnouncement() {
-  announcementSaveDirty = true;
-  if (announcementSaveTimer) return;
-  announcementSaveTimer = setTimeout(() => {
-    announcementSaveTimer = null;
-    if (!announcementSaveDirty) return;
-    announcementSaveDirty = false;
-    doSaveAnnouncement();
-  }, 2000);
-}
-
-function flushSaveAnnouncement(cb) {
-  if (announcementSaveTimer) {
-    clearTimeout(announcementSaveTimer);
-    announcementSaveTimer = null;
-  }
-  if (!announcementSaveDirty) {
-    if (cb) process.nextTick(cb, null);
-    return;
-  }
-  announcementSaveDirty = false;
-  doSaveAnnouncement(cb);
-}
+const announcementWriter = createDebouncedWriter(
+  path.join(__dirname, ANNOUNCEMENT_FILE), () => announcements, '公告');
 
 function saveAnnouncement() {
-  scheduleSaveAnnouncement();
+  announcementWriter.save();
 }
 
 // ========== 公开接口 ==========

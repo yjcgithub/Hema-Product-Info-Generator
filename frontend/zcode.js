@@ -28,8 +28,8 @@ var dom = {
 };
 
 // ====== 登录状态（与 stats/data-management 页共用同一套 token 存储） ======
-var adminToken = localStorage.getItem('adminToken') || sessionStorage.getItem('adminToken') || '';
-var tokenExpiresAt = parseInt(localStorage.getItem('adminTokenExpiresAt') || sessionStorage.getItem('adminTokenExpiresAt')) || 0;
+var adminToken = readAdminToken();
+var tokenExpiresAt = readAdminTokenExpiresAt();
 var rememberLogin = !!localStorage.getItem('adminToken');
 var STORAGE_KEY = 'barcode_history_v2'; // 与主页共享历史，生成的折扣码也会出现在主页历史中
 
@@ -108,11 +108,6 @@ var FORMAT_DEFS = {
 
 function escAttr(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-}
-function escapeHtml(s) {
-    return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function fieldHtml(f) {
@@ -251,35 +246,6 @@ function drawBarcode(code) {
     }
 }
 
-// 按用户选择的类型绘制：条码(svg) ↔ 二维码(qrcodeArea)
-function showBarcodeAreaOnly() {
-    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'none';
-    if (dom.barcodeSvg) dom.barcodeSvg.style.display = '';
-}
-function showQrAreaOnly() {
-    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'block';
-    if (dom.barcodeSvg) dom.barcodeSvg.style.display = 'none';
-}
-function drawCode(content) {
-    if (getCodeFormatDefault() === 'qrcode' && dom.qrcodeArea) {
-        if (drawQrCode(dom.qrcodeArea, content)) {
-            showQrAreaOnly();
-            return;
-        }
-        setCodeFormatDefault('barcode');
-        refreshCodeFormatCheck();
-        if (typeof showToast === 'function') showToast('二维码组件未加载，已切换为条码', 'warning');
-    }
-    showBarcodeAreaOnly();
-    drawBarcode(content);
-}
-
-// 点击分段切换时，用上次的内容按新类型重绘
-window.__codeFormatChanged__ = function () {
-    var content = dom.barcodeCaption ? dom.barcodeCaption.textContent : '';
-    if (content) drawCode(content);
-};
-
 function renderProductInfo(result) {
     if (!dom.productInfo) return;
     if (result.product) {
@@ -327,17 +293,6 @@ function addToSharedHistory(code, product, relatedBarcodes) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch (e) {}
 }
 
-function reportBarcodeGenerated(barcode, name) {
-    try {
-        fetch(API_BASE + '/stats/barcode', {
-            method: 'POST',
-            keepalive: true,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ barcode: barcode || '', name: name || '', type: 'zcode' })
-        }).catch(function() {});
-    } catch (e) {}
-}
-
 function handleGenerate() {
     if (!isLoggedIn()) {
         showLoginModal();
@@ -359,7 +314,7 @@ function handleGenerate() {
         renderProductInfo(result);
         addToSharedHistory(code, result.product, result.relatedBarcodes);
         var name = result.product ? result.product.name : '';
-        reportBarcodeGenerated(code, name);
+        reportBarcodeGenerated(code, name, 'zcode');
     });
     showToast('折扣码已生成', 'success');
 }
@@ -393,10 +348,6 @@ function isLoggedIn() {
     return !!(adminToken && tokenExpiresAt > Date.now());
 }
 
-function getAuthStorage() {
-    return rememberLogin ? localStorage : sessionStorage;
-}
-
 function showApp() {
     dom.appContainer.style.display = '';
     dom.loginModal.style.display = 'none';
@@ -422,12 +373,7 @@ function doLogin() {
     }
     dom.loginConfirmBtn.disabled = true;
     dom.loginConfirmBtn.textContent = '登录中...';
-    fetch(API_BASE + '/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: password })
-    })
-    .then(function(r) { return r.json().catch(function() { return { success: false, message: '登录失败' }; }); })
+    requestAdminLogin(password)
     .then(function(data) {
         dom.loginConfirmBtn.disabled = false;
         dom.loginConfirmBtn.textContent = '登录';
@@ -435,9 +381,7 @@ function doLogin() {
             adminToken = data.token;
             tokenExpiresAt = data.expiresAt;
             rememberLogin = !!(dom.rememberLoginCb && dom.rememberLoginCb.checked);
-            var storage = getAuthStorage();
-            storage.setItem('adminToken', data.token);
-            storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
+            persistAdminSession(data.token, data.expiresAt, rememberLogin);
             dom.loginModalMsg.textContent = '登录成功';
             dom.loginModalMsg.className = 'login-modal-msg success';
             showToast('登录成功', 'success');
@@ -456,17 +400,11 @@ function doLogin() {
 }
 
 function doLogout() {
-    fetch(API_BASE + '/auth/logout', {
-        method: 'POST',
-        headers: { 'X-Admin-Token': adminToken }
-    }).catch(function() {});
+    requestAdminLogout(adminToken);
     adminToken = '';
     tokenExpiresAt = 0;
     rememberLogin = false;
-    sessionStorage.removeItem('adminToken');
-    sessionStorage.removeItem('adminTokenExpiresAt');
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminTokenExpiresAt');
+    clearAdminSession();
     showToast('已登出', 'success');
     showLoginModal();
 }
@@ -487,10 +425,7 @@ function verifyAndEnter() {
         } else {
             adminToken = '';
             tokenExpiresAt = 0;
-            sessionStorage.removeItem('adminToken');
-            sessionStorage.removeItem('adminTokenExpiresAt');
-            localStorage.removeItem('adminToken');
-            localStorage.removeItem('adminTokenExpiresAt');
+            clearAdminSession();
             showLoginModal();
         }
     })

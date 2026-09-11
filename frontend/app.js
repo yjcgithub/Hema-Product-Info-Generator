@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
@@ -30,8 +30,7 @@ const dom = {
     scanZoomBtn: document.getElementById('scanZoomBtn'),
     scanCaptureBtn: document.getElementById('scanCaptureBtn'),
     scanEngineBtn: document.getElementById('scanEngineBtn'),
-    qrcodeArea: document.getElementById('qrcodeArea'),
-    codeFormatCheck: document.getElementById('codeFormatCheck')
+    qrcodeArea: document.getElementById('qrcodeArea')
 };
 
 // --- 初始化 ---
@@ -484,65 +483,12 @@ function drawBarcode(code) {
     }
 }
 
-// 按用户选择的类型绘制：条码(svg) ↔ 二维码(qrcodeArea)
-function showBarcodeAreaOnly() {
-    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'none';
-    if (dom.barcodeSvg) dom.barcodeSvg.style.display = '';
-}
-function showQrAreaOnly() {
-    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'block';
-    if (dom.barcodeSvg) dom.barcodeSvg.style.display = 'none';
-}
-function drawCode(content) {
-    if (getCodeFormatDefault() === 'qrcode' && dom.qrcodeArea) {
-        if (drawQrCode(dom.qrcodeArea, content)) {
-            showQrAreaOnly();
-            return;
-        }
-        // 二维码库加载失败：回退条码并同步偏好
-        setCodeFormatDefault('barcode');
-        refreshCodeFormatCheck();
-        if (typeof showToast === 'function') showToast('二维码组件未加载，已切换为条码', 'warning');
-    }
-    showBarcodeAreaOnly();
-    drawBarcode(content);
-}
-
-// 点击分段切换时，用上次的内容按新类型重绘
-window.__codeFormatChanged__ = function () {
-    var content = '';
-    if (dom.barcodeCaption && dom.barcodeCaption.textContent) {
-        content = dom.barcodeCaption.textContent;
-    } else if (dom.codeInput && dom.codeInput.value.trim()) {
-        content = dom.codeInput.value.trim();
-    }
-    if (content) drawCode(content);
-};
-
-// 上报条码生成统计
-function reportBarcodeGenerated(barcode, name, type) {
-    try {
-        var url = API_BASE + '/stats/barcode';
-        var data = JSON.stringify({
-            barcode: barcode || '',
-            name: name || '',
-            type: type || 'standard'
-        });
-        fetch(url, {
-            method: 'POST',
-            keepalive: true,
-            headers: { 'Content-Type': 'application/json' },
-            body: data
-        }).catch(function(){});
-    } catch(e) {}
-}
-
 // ====== 登录态辅助 ======
 function getAdminToken() {
-    return localStorage.getItem('adminToken') || sessionStorage.getItem('adminToken') || '';
+    return readAdminToken();
 }
 function getAdminTokenExpiresAt() {
-    return parseInt(localStorage.getItem('adminTokenExpiresAt') || sessionStorage.getItem('adminTokenExpiresAt')) || 0;
+    return readAdminTokenExpiresAt();
 }
 function isLoggedIn() {
     var token = getAdminToken();
@@ -616,12 +562,7 @@ function doLogin() {
         loginConfirmBtn.disabled = true;
         loginConfirmBtn.textContent = '登录中...';
     }
-    fetch(API_BASE + '/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: password })
-    })
-    .then(function(r) { return r.json().catch(function() { return { success: false }; }); })
+    requestAdminLogin(password)
     .then(function(data) {
         if (loginConfirmBtn) {
             loginConfirmBtn.disabled = false;
@@ -629,13 +570,7 @@ function doLogin() {
         }
         if (data.success) {
             var remember = !!(rememberLoginCb && rememberLoginCb.checked);
-            var storage = remember ? localStorage : sessionStorage;
-            storage.setItem('adminToken', data.token);
-            storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
-            if (!remember) {
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminTokenExpiresAt');
-            }
+            persistAdminSession(data.token, data.expiresAt, remember);
             if (loginModalMsg) {
                 loginModalMsg.textContent = '登录成功';
                 loginModalMsg.className = 'login-modal-msg success';

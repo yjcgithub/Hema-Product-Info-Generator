@@ -603,53 +603,6 @@ function drawBarcode(code) {
     }
 }
 
-// 按用户选择的类型绘制：条码(svg) ↔ 二维码(qrcodeArea)
-function showBarcodeAreaOnly() {
-    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'none';
-    if (dom.barcodeSvg) dom.barcodeSvg.style.display = '';
-}
-function showQrAreaOnly() {
-    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'block';
-    if (dom.barcodeSvg) dom.barcodeSvg.style.display = 'none';
-}
-function drawCode(content) {
-    if (getCodeFormatDefault() === 'qrcode' && dom.qrcodeArea) {
-        if (drawQrCode(dom.qrcodeArea, content)) {
-            showQrAreaOnly();
-            return;
-        }
-        setCodeFormatDefault('barcode');
-        refreshCodeFormatCheck();
-        if (typeof showToast === 'function') showToast('二维码组件未加载，已切换为条码', 'warning');
-    }
-    showBarcodeAreaOnly();
-    drawBarcode(content);
-}
-
-// 点击分段切换时，用上次的内容按新类型重绘
-window.__codeFormatChanged__ = function () {
-    var content = dom.barcodeCaption ? dom.barcodeCaption.textContent : '';
-    if (content) drawCode(content);
-};
-
-// 上报条码生成统计
-function reportBarcodeGenerated(barcode, name, type) {
-    try {
-        var url = API_BASE + '/stats/barcode';
-        var data = JSON.stringify({
-            barcode: barcode || '',
-            name: name || '',
-            type: type || 'time'
-        });
-        fetch(url, {
-            method: 'POST',
-            keepalive: true,
-            headers: { 'Content-Type': 'application/json' },
-            body: data
-        }).catch(function(){});
-    } catch(e) {}
-}
-
 // --- 历史记录管理 ---
 function addToHistory(fullBarcode, productName, productCode, productBarcode, dateStr, randomStr) {
     const trimmed = String(fullBarcode).trim();

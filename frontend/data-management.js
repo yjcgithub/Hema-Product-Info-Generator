@@ -1,15 +1,9 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
-// 读取登录态：优先 localStorage（保持登录），其次 sessionStorage（会话级）
-const _lsToken = localStorage.getItem('adminToken');
-const _ssToken = sessionStorage.getItem('adminToken');
-const _token = _lsToken || _ssToken || '';
-const _tokenExpiresAt = parseInt(localStorage.getItem('adminTokenExpiresAt') || sessionStorage.getItem('adminTokenExpiresAt')) || 0;
-
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
-    token: _token,                                  // 会话 token
-    tokenExpiresAt: _tokenExpiresAt,                // token 过期时间戳
-    rememberLogin: !!_lsToken,                      // 是否保持登录（由 token 存储位置决定）
+    token: readAdminToken(),                        // 会话 token
+    tokenExpiresAt: readAdminTokenExpiresAt(),      // token 过期时间戳
+    rememberLogin: !!localStorage.getItem('adminToken'), // 是否保持登录（由 token 存储位置决定）
     page: 1,                                        // 商品列表当前页码
     pageSize: 20,                                   // 每页条数
     keyword: '',                                    // 商品列表搜索关键词
@@ -50,11 +44,6 @@ const state = {
     el.textContent = css;
     document.head.appendChild(el);
 })();
-
-// 获取当前登录态使用的存储（localStorage 保持登录 / sessionStorage 会话级）
-function getAuthStorage() {
-    return state.rememberLogin ? localStorage : sessionStorage;
-}
 
 // ====== DOM 引用 ======
 const dom = {
@@ -194,12 +183,7 @@ function doModalLogin() {
         return;
     }
     if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = '登录中...'; }
-    fetch(API_BASE + '/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: password })
-    })
-    .then(function(r) { return r.json().catch(function() { return { success: false }; }); })
+    requestAdminLogin(password)
     .then(function(data) {
         if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = '登录'; }
         if (data.success) {
@@ -207,13 +191,7 @@ function doModalLogin() {
             state.rememberLogin = !!(rememberCb && rememberCb.checked);
             state.token = data.token;
             state.tokenExpiresAt = data.expiresAt;
-            const storage = getAuthStorage();
-            storage.setItem('adminToken', data.token);
-            storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
-            if (!state.rememberLogin) {
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminTokenExpiresAt');
-            }
+            persistAdminSession(data.token, data.expiresAt, state.rememberLogin);
             if (msg) { msg.textContent = '登录成功'; msg.className = 'login-modal-msg success'; }
             setTimeout(function() {
                 closeLoginModal();
@@ -228,24 +206,6 @@ function doModalLogin() {
         if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = '登录'; }
         if (msg) { msg.textContent = '登录失败，请检查服务连接'; msg.className = 'login-modal-msg error'; }
     });
-}
-
-function checkSession() {
-    return fetch(API_BASE + '/auth/session', {
-        method: 'GET',
-        headers: { 'X-Admin-Token': state.token }
-    })
-        .then(r => r.json().catch(() => ({ success: false, loggedIn: false })))
-        .then(data => {
-            if (data.success && data.loggedIn) {
-                // 更新过期时间
-                state.tokenExpiresAt = data.expiresAt;
-                getAuthStorage().setItem('adminTokenExpiresAt', String(data.expiresAt));
-                return true;
-            }
-            return false;
-        })
-        .catch(() => false);
 }
 
 function bindEvents() {
@@ -394,10 +354,7 @@ function clearAuthState() {
     state.tokenExpiresAt = 0;
     state.rememberLogin = false;
     // 清除两种存储中的登录态，避免残留
-    sessionStorage.removeItem('adminToken');
-    sessionStorage.removeItem('adminTokenExpiresAt');
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminTokenExpiresAt');
+    clearAdminSession();
     if (dom.loginStatus) dom.loginStatus.style.display = 'none';
     if (dom.logoutBtn) dom.logoutBtn.style.display = 'none';
     if (dom.apiDebugLink) dom.apiDebugLink.style.display = 'none';
@@ -421,12 +378,7 @@ function doLogin() {
     }
     dom.loginBtn.disabled = true;
     dom.loginBtn.textContent = '登录中...';
-    fetch(API_BASE + '/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pwd })
-    })
-        .then(res => res.json().catch(() => ({ success: false })))
+    requestAdminLogin(pwd)
         .then(data => {
             dom.loginBtn.disabled = false;
             dom.loginBtn.textContent = '登录';
@@ -435,9 +387,7 @@ function doLogin() {
                 state.tokenExpiresAt = data.expiresAt;
                 // 根据是否勾选"保持登录"选择存储方式
                 state.rememberLogin = !!(dom.rememberLogin && dom.rememberLogin.checked);
-                const storage = getAuthStorage();
-                storage.setItem('adminToken', data.token);
-                storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
+                persistAdminSession(data.token, data.expiresAt, state.rememberLogin);
                 dom.authMsg.textContent = '登录成功';
                 dom.authMsg.className = 'auth-msg success';
                 enterManagePanel();
@@ -472,16 +422,10 @@ function enterManagePanel() {
 
 function doLogout() {
     if (state.token) {
-        fetch(API_BASE + '/auth/logout', {
-            method: 'POST',
-            headers: { 'X-Admin-Token': state.token }
-        }).catch(() => {});
+        requestAdminLogout(state.token);
     }
     // 清除所有登录态
-    sessionStorage.removeItem('adminToken');
-    sessionStorage.removeItem('adminTokenExpiresAt');
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminTokenExpiresAt');
+    clearAdminSession();
     state.token = '';
     state.tokenExpiresAt = 0;
     state.rememberLogin = false;
@@ -776,9 +720,30 @@ function exportData() {
     });
 }
 
+// ====== SheetJS 按需加载（约 860KB，空闲时后台预加载，避免阻塞首屏） ======
+let xlsxLoadPromise = null;
+function loadXLSX() {
+    if (window.XLSX) return Promise.resolve(true);
+    if (xlsxLoadPromise) return xlsxLoadPromise;
+    xlsxLoadPromise = new Promise(function(resolve, reject) {
+        const s = document.createElement('script');
+        s.src = 'libs/xlsx.full.min.js';
+        s.onload = function() { resolve(true); };
+        s.onerror = function() { xlsxLoadPromise = null; reject(new Error('Excel 组件加载失败，请检查网络')); };
+        document.head.appendChild(s);
+    });
+    return xlsxLoadPromise;
+}
+// 页面空闲时后台预加载，用户点击导入/导出时通常已就绪
+if ('requestIdleCallback' in window) {
+    requestIdleCallback(function() { loadXLSX().catch(function() {}); });
+} else {
+    setTimeout(function() { loadXLSX().catch(function() {}); }, 1500);
+}
+
 // ====== 导出 Excel ======
 function exportExcel() {
-    apiFetch('/' + state.store + '/export').then(r => r.json()).then(data => {
+    loadXLSX().then(() => apiFetch('/' + state.store + '/export').then(r => r.json())).then(data => {
         if (!Array.isArray(data) || data.length === 0) {
             showToast('没有数据可导出', 'warning');
             return;
@@ -829,7 +794,7 @@ function getImportMode() {
 }
 
 function parseFile(file) {
-    return new Promise((resolve, reject) => {
+    return loadXLSX().then(() => new Promise((resolve, reject) => {
         const name = file.name.toLowerCase();
         const reader = new FileReader();
         reader.onload = function(e) {
@@ -857,7 +822,7 @@ function parseFile(file) {
         } else {
             reader.readAsArrayBuffer(file);
         }
-    });
+    }));
 }
 
 function parseText(text) {
@@ -942,6 +907,7 @@ async function previewImport() {
         if (file) {
             result = await parseFile(file);
         } else if (pasteText) {
+            await loadXLSX();
             result = parseText(pasteText);
         } else {
             showToast('请选择文件或粘贴文本', 'warning');
@@ -1654,16 +1620,6 @@ function addAnnImageUrl() {
 }
 
 // ====== 工具函数 ======
-function escapeHtml(str) {
-    if (str === null || str === undefined) return '';
-    return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
 function formatTimestamp(date) {
     const pad = n => String(n).padStart(2, '0');
     return date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate()) + '-' +

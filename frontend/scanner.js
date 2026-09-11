@@ -1,4 +1,4 @@
-﻿/**
+/**
  * scanner.js - 扫码功能公共模块
  * 提取自 app.js / weight-barcode.js / time-barcode.js
  * 包含：摄像头控制、ZXing/原生引擎切换、手动捕获、手电筒/缩放等
@@ -22,6 +22,21 @@ var currentEngine = null;
 var engineFallbackTimer = null;
 var zxingScanTimer = null;
 var manualSwitch = false;
+
+// ====== ZXing 库按需加载（约 330KB，仅在点击扫码时下载，避免拖慢首屏） ======
+var zxingLoadPromise = null;
+function loadZXing() {
+    if (window.ZXing || window.ZXingBrowserMultiFormatReader) return Promise.resolve(true);
+    if (zxingLoadPromise) return zxingLoadPromise;
+    zxingLoadPromise = new Promise(function(resolve) {
+        var s = document.createElement('script');
+        s.src = 'libs/zxing.min.js';
+        s.onload = function() { resolve(true); };
+        s.onerror = function() { zxingLoadPromise = null; resolve(false); };
+        document.head.appendChild(s);
+    });
+    return zxingLoadPromise;
+}
 
 // ====== 原生 BarcodeDetector ======
 
@@ -408,8 +423,14 @@ function toggleZoom() {
 // ====== 启动 / 停止扫码 ======
 
 function startScan() {
-    if (!window.ZXingBrowserMultiFormatReader && !window.ZXing && !('BarcodeDetector' in window)) {
-        showToast('扫码库加载失败，请检查网络后重试', 'error');
+    // ZXing 库按需加载：首次扫码时下载，之后走浏览器缓存
+    if (!window.ZXingBrowserMultiFormatReader && !window.ZXing) {
+        if (zxingLoadPromise) return; // 正在加载，忽略重复点击
+        showToast('正在加载扫码组件...', 'success');
+        loadZXing().then(function(ok) {
+            if (ok) startScan();
+            else showToast('扫码库加载失败，请检查网络后重试', 'error');
+        });
         return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {

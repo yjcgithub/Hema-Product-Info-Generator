@@ -5,15 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>带时间条码生成器</title>
     <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <link rel="preconnect" href="https://api.yjmc.xyz" crossorigin>
+    <link rel="preconnect" href="https://zh.yjmc.xyz">
     <!-- 缓存版本控制 -->
     <script>
         window.__API_BASE__ = 'https://api.yjmc.xyz/api';
         window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
         document.write('<link rel="stylesheet" href="style.css?t=' + window.__APP_VERSION__ + '">');
     </script>
-    <script src="libs/JsBarcode.all.min.js"></script>
-    <script src="libs/qrcode.js"></script>
-    <script src="libs/zxing.min.js"></script>
+    <!-- 第三方库 defer 并行下载，不阻塞首屏；ZXing 扫码库在点击扫码时按需加载 -->
+    <script defer src="libs/JsBarcode.all.min.js"></script>
+    <script defer src="libs/qrcode.js"></script>
 </head>
 <body>
     <div class="container">

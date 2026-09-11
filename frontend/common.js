@@ -45,6 +45,60 @@ function showToast(message, type) {
     setTimeout(function() { toast.remove(); }, 2500);
 }
 
+// ====== HTML 转义 ======
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// ====== 管理端鉴权（token 读写与登录/登出请求） ======
+// 读取登录态 token：优先 localStorage（保持登录），其次 sessionStorage（会话级）
+function readAdminToken() {
+    return localStorage.getItem('adminToken') || sessionStorage.getItem('adminToken') || '';
+}
+function readAdminTokenExpiresAt() {
+    return parseInt(localStorage.getItem('adminTokenExpiresAt') || sessionStorage.getItem('adminTokenExpiresAt')) || 0;
+}
+function authStorage(remember) {
+    return remember ? localStorage : sessionStorage;
+}
+// 持久化登录态：按“保持登录”选择存储位置，未勾选时清理 localStorage 残留
+function persistAdminSession(token, expiresAt, remember) {
+    var storage = authStorage(remember);
+    storage.setItem('adminToken', token);
+    storage.setItem('adminTokenExpiresAt', String(expiresAt));
+    if (!remember) {
+        localStorage.removeItem('adminToken');
+        localStorage.removeItem('adminTokenExpiresAt');
+    }
+}
+function clearAdminSession() {
+    localStorage.removeItem('adminToken');
+    localStorage.removeItem('adminTokenExpiresAt');
+    sessionStorage.removeItem('adminToken');
+    sessionStorage.removeItem('adminTokenExpiresAt');
+}
+function requestAdminLogin(password) {
+    return fetch(API_BASE + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: password })
+    }).then(function(r) {
+        return r.json().catch(function() { return { success: false }; });
+    });
+}
+function requestAdminLogout(token) {
+    return fetch(API_BASE + '/auth/logout', {
+        method: 'POST',
+        headers: { 'X-Admin-Token': token || '' }
+    }).catch(function() {});
+}
+
 // ====== 版本控制 ======
 
 // 计算当前页面 HTML 内容的哈希值（前端自行 fetch，避免服务器跨域获取不准）
@@ -691,5 +745,55 @@ function drawQrCode(container, text) {
     } catch (e) {
         return false;
     }
+}
+
+// ====== 条码/二维码渲染（各生成页共用；依赖页面全局 dom 与 drawBarcode） ======
+function showBarcodeAreaOnly() {
+    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'none';
+    if (dom.barcodeSvg) dom.barcodeSvg.style.display = '';
+}
+
+function showQrAreaOnly() {
+    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'block';
+    if (dom.barcodeSvg) dom.barcodeSvg.style.display = 'none';
+}
+
+// 按用户选择的类型绘制：条码(svg) ↔ 二维码(qrcodeArea)
+function drawCode(content) {
+    if (getCodeFormatDefault() === 'qrcode' && dom.qrcodeArea) {
+        if (drawQrCode(dom.qrcodeArea, content)) {
+            showQrAreaOnly();
+            return;
+        }
+        // 二维码库加载失败：回退条码并同步偏好
+        setCodeFormatDefault('barcode');
+        refreshCodeFormatCheck();
+        if (typeof showToast === 'function') showToast('二维码组件未加载，已切换为条码', 'warning');
+    }
+    showBarcodeAreaOnly();
+    drawBarcode(content);
+}
+
+// 点击分段切换时，用上次的内容按新类型重绘
+window.__codeFormatChanged__ = function () {
+    var content = '';
+    if (dom.barcodeCaption && dom.barcodeCaption.textContent) {
+        content = dom.barcodeCaption.textContent;
+    } else if (dom.codeInput && dom.codeInput.value.trim()) {
+        content = dom.codeInput.value.trim();
+    }
+    if (content) drawCode(content);
+};
+
+// 上报条码生成统计
+function reportBarcodeGenerated(barcode, name, type) {
+    try {
+        fetch(API_BASE + '/stats/barcode', {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ barcode: barcode || '', name: name || '', type: type || 'standard' })
+        }).catch(function() {});
+    } catch (e) {}
 }
 
