@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API调试 - 条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <script>
+        document.write('<link rel="stylesheet" href="api-debug.css?v=' + new Date().getTime() + '">');
+    </script>
+</head>
+<body>
+    <div class="container">
+        <!-- 浏览器自动填充陷阱字段（吸收密码管理器误填充） -->
+        <input type="text" name="prevent-user" style="display:none" autocomplete="off" tabindex="-1" aria-hidden="true">
+        <input type="password" name="prevent-pass" style="display:none" autocomplete="new-password" tabindex="-1" aria-hidden="true">
+
+        <a href="https://tm.yjmc.xyz/data-management.html" class="back-link">← 返回数据管理</a>
+        <h1>API 调试工具</h1>
+        
+        <div class="section">
+            <h3>服务状态</h3>
+            <div class="info-row">
+                <label>API 基础地址:</label>
+                <input type="text" id="apiBase" value="" placeholder="例如: https://api.example.com/api">
+            </div>
+            <div class="info-row">
+                <label>数据状态:</label>
+                <span id="dataStatus">未加载</span>
+            </div>
+            <div class="info-row">
+                <label>普通商品:</label>
+                <span id="dataCount">0</span>
+            </div>
+            <div class="info-row">
+                <label>散称商品:</label>
+                <span id="dataCountS">0</span>
+            </div>
+            <div class="info-row">
+                <label>数据集:</label>
+                <select id="storeSelect">
+                    <option value="products">普通商品 (/api/products)</option>
+                    <option value="products-s">散称商品 (/api/products-s)</option>
+                </select>
+            </div>
+            <div class="btn-group">
+                <button class="btn-primary" onclick="checkHealth()">检查服务</button>
+                <button class="btn-success" onclick="loadProducts()">加载产品数据</button>
+                <button class="btn-warning" onclick="reloadServerData()">服务端重新加载</button>
+                <button class="btn-danger" onclick="clearDisplay()">清空结果</button>
+            </div>
+        </div>
+
+        <div class="section collapsible collapsed" id="apiListSection">
+            <h3 class="section-toggle" onclick="toggleSection('apiListSection')">可用 API 接口 <span class="toggle-icon">▶</span></h3>
+
+            <h4 class="api-category">系统接口</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/health</span>
+                    <span class="desc">健康检查，返回服务状态及普通/散称商品条数</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/version</span>
+                    <span class="desc">获取版本号及各文件哈希</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/announcement</span>
+                    <span class="desc">获取启用的公告列表（公开），返回 {announcements:[...], announcement:首条兼容}，无公告返回空数组/null</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/announcements</span>
+                    <span class="desc">获取全部公告列表（含禁用，需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/announcements</span>
+                    <span class="desc">新建公告 {title,content,mode:'modal'|'banner',enabled,images:[],order}（需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-put">PUT</span>
+                    <span class="path">/api/announcements/:id</span>
+                    <span class="desc">更新指定公告（需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-delete">DELETE</span>
+                    <span class="path">/api/announcements/:id</span>
+                    <span class="desc">删除指定公告（需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/announcements/reorder</span>
+                    <span class="desc">批量更新排序 {orders:{id:orderValue}}（需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/announcement</span>
+                    <span class="desc">【兼容旧版】发布/更新/关闭单条公告（操作最新一条），需 X-Admin-Token 头</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/announcement/upload</span>
+                    <span class="desc">公告图片上传 {image:'data:image/png;base64,...'}，返回 {url}（需 X-Admin-Token 头，≤5MB，png/jpg/gif/webp）</span>
+                </li>
+            </ul>
+
+            <h4 class="api-category">鉴权接口</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/auth/login</span>
+                    <span class="desc">登录，获取会话 token</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/auth/logout</span>
+                    <span class="desc">登出，销毁当前会话（需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/auth/session</span>
+                    <span class="desc">查询当前会话状态（需 X-Admin-Token 头）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/auth/verify</span>
+                    <span class="desc">口令校验（需 X-Admin-Password 头）</span>
+                </li>
+            </ul>
+
+            <h4 class="api-category">统计接口</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/stats</span>
+                    <span class="desc">获取运行统计数据</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/stats/barcode</span>
+                    <span class="desc">条码生成上报</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/stats/pageview</span>
+                    <span class="desc">页面访问上报</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/stats/visitor</span>
+                    <span class="desc">访客上报</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/stats/barcode-records</span>
+                    <span class="desc">条码生成记录（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/stats/reset</span>
+                    <span class="desc">重置统计数据（需鉴权）</span>
+                </li>
+            </ul>
+
+            <h4 class="api-category">日志接口（需鉴权）</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/logs/dates?type=access</span>
+                    <span class="desc">获取可用日志日期列表（type: access/action/error）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/logs?type=&date=&page=&pageSize=&keyword=</span>
+                    <span class="desc">查询日志（支持分页、关键词筛选）</span>
+                </li>
+            </ul>
+
+            <h4 class="api-category">普通商品 (/api/products)</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products</span>
+                    <span class="desc">获取所有商品数据</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/count</span>
+                    <span class="desc">获取商品数量</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/barcode/:barcode</span>
+                    <span class="desc">按条码查询商品</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/code/:code</span>
+                    <span class="desc">按编码查询商品</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/search?keyword=xxx</span>
+                    <span class="desc">按商品名称搜索</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/search-barcode?keyword=xxx</span>
+                    <span class="desc">按条码或编码搜索</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/query?input=xxx</span>
+                    <span class="desc">综合查询（条码或编码）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/list?page=&pageSize=&keyword=&sort=</span>
+                    <span class="desc">分页搜索列表</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/export</span>
+                    <span class="desc">导出 JSON</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products/reload</span>
+                    <span class="desc">重新加载 products.json 文件</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products</span>
+                    <span class="desc">新增单条商品（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-put">PUT</span>
+                    <span class="path">/api/products/:barcode</span>
+                    <span class="desc">更新商品（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-delete">DELETE</span>
+                    <span class="path">/api/products/:barcode</span>
+                    <span class="desc">删除商品（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products/import</span>
+                    <span class="desc">导入 {data,mode}（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/blacklist</span>
+                    <span class="desc">导入黑名单列表（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products/blacklist</span>
+                    <span class="desc">加入黑名单 {keys,note}，keys 支持条码/编码（精确）/名称（模糊）（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-delete">DELETE</span>
+                    <span class="path">/api/products/blacklist/:key</span>
+                    <span class="desc">移出黑名单（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/snapshots</span>
+                    <span class="desc">快照列表（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products/snapshots/:file/restore</span>
+                    <span class="desc">恢复快照（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products/snapshots/:file/diff</span>
+                    <span class="desc">快照对比（需鉴权）</span>
+                </li>
+            </ul>
+
+            <h4 class="api-category">散称商品 (/api/products-s)</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s</span>
+                    <span class="desc">获取所有商品数据</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/count</span>
+                    <span class="desc">获取商品数量</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/barcode/:barcode</span>
+                    <span class="desc">按条码查询商品</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/code/:code</span>
+                    <span class="desc">按编码查询商品</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/search?keyword=xxx</span>
+                    <span class="desc">按商品名称搜索</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/search-barcode?keyword=xxx</span>
+                    <span class="desc">按条码或编码搜索</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/query?input=xxx</span>
+                    <span class="desc">综合查询（条码或编码）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/list?page=&pageSize=&keyword=&sort=</span>
+                    <span class="desc">分页搜索列表</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/export</span>
+                    <span class="desc">导出 JSON</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products-s/reload</span>
+                    <span class="desc">重新加载 products_s.json 文件</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products-s</span>
+                    <span class="desc">新增单条商品（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-put">PUT</span>
+                    <span class="path">/api/products-s/:barcode</span>
+                    <span class="desc">更新商品（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-delete">DELETE</span>
+                    <span class="path">/api/products-s/:barcode</span>
+                    <span class="desc">删除商品（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products-s/import</span>
+                    <span class="desc">导入 {data,mode}（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/blacklist</span>
+                    <span class="desc">导入黑名单列表（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products-s/blacklist</span>
+                    <span class="desc">加入黑名单 {keys,note}，keys 支持条码/编码（精确）/名称（模糊）（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-delete">DELETE</span>
+                    <span class="path">/api/products-s/blacklist/:key</span>
+                    <span class="desc">移出黑名单（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/snapshots</span>
+                    <span class="desc">快照列表（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/products-s/snapshots/:file/restore</span>
+                    <span class="desc">恢复快照（需鉴权）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/products-s/snapshots/:file/diff</span>
+                    <span class="desc">快照对比（需鉴权）</span>
+                </li>
+            </ul>
+        </div>
+
+        <div class="section">
+            <h3>自定义请求</h3>
+            <div class="info-row">
+                <label>请求方式:</label>
+                <select id="requestMethod">
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="PUT">PUT</option>
+                    <option value="DELETE">DELETE</option>
+                </select>
+            </div>
+            <div class="info-row">
+                <label>API 路径:</label>
+                <input type="text" id="requestPath" value="/products" placeholder="/products">
+            </div>
+            <div class="info-row">
+                <label>查询参数:</label>
+                <input type="text" id="requestParams" value="" placeholder="key=value&key2=value2 (可选)">
+            </div>
+            <div class="btn-group">
+                <button class="btn-primary" onclick="sendRequest()">发送请求</button>
+            </div>
+            <div class="result-box">
+                <div class="result-label">响应结果:</div>
+                <textarea id="resultOutput" readonly placeholder="响应结果将显示在这里..."></textarea>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>快速测试</h3>
+            <div class="info-row">
+                <label>数据集:</label>
+                <select id="quickStoreSelect">
+                    <option value="products">普通商品 (/api/products)</option>
+                    <option value="products-s">散称商品 (/api/products-s)</option>
+                </select>
+            </div>
+            <div class="info-row">
+                <label>条码/编码:</label>
+                <input type="text" id="quickInput" value="6924810801739" placeholder="输入条码或编码">
+            </div>
+            <div class="btn-group">
+                <button class="btn-primary" onclick="quickQuery('barcode')">按条码查询</button>
+                <button class="btn-primary" onclick="quickQuery('code')">按编码查询</button>
+                <button class="btn-primary" onclick="quickQuery('query')">综合查询</button>
+                <button class="btn-success" onclick="quickSearch()">名称搜索</button>
+            </div>
+            <div class="result-box">
+                <div class="result-label">查询结果:</div>
+                <textarea id="quickOutput" readonly placeholder="查询结果将显示在这里..."></textarea>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.write('<script src="api-debug.js?v=' + new Date().getTime() + '"><\/script>');
+    </script>
+</body>
+</html>

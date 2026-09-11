@@ -1,0 +1,802 @@
+﻿﻿﻿﻿﻿﻿﻿﻿﻿const STORAGE_KEY = 'weight_barcode_history_v1';
+let historyData = [];
+
+// 当前选中的商品
+let currentProduct = null;
+
+// EAN/UPC 模10校验码计算
+function calculateCheckDigit(digits) {
+    let sum = 0;
+    const len = digits.length;
+    for (let i = 0; i < len; i++) {
+        const digit = parseInt(digits[len - 1 - i], 10);
+        if (i % 2 === 0) {
+            sum += digit * 3;
+        } else {
+            sum += digit * 1;
+        }
+    }
+    const mod = sum % 10;
+    return mod === 0 ? 0 : 10 - mod;
+}
+
+// 千克转克（整数）
+function kgToGrams(kgStr) {
+    const kg = parseFloat(kgStr);
+    if (isNaN(kg) || kg < 0) return null;
+    const grams = Math.round(kg * 1000);
+    return grams;
+}
+
+// 生成带重量的条码
+function generateWeightBarcode(productBarcode, weightKg) {
+    const pb = String(productBarcode).trim();
+
+    if (pb.length !== 7 || !/^\d{7}$/.test(pb)) {
+        return { error: '商品条码必须是7位数字' };
+    }
+
+    const grams = kgToGrams(String(weightKg));
+    if (grams === null) {
+        return { error: '重量必须是有效的数字' };
+    }
+    if (grams < 1 || grams > 99999) {
+        return { error: '重量范围：0.001 - 99.999 千克' };
+    }
+
+    const weightStr = String(grams).padStart(5, '0');
+    const first12 = pb + weightStr;
+    const checkDigit = calculateCheckDigit(first12);
+    const fullBarcode = first12 + checkDigit;
+
+    return {
+        productBarcode: pb,
+        weightKg: parseFloat(weightKg),
+        weightGrams: grams,
+        weightStr: weightStr,
+        checkDigit: checkDigit,
+        fullBarcode: fullBarcode
+    };
+}
+
+// DOM 引用
+const dom = {
+    productNameInput: document.getElementById('productNameInput'),
+    productClearBtn: document.getElementById('productClearBtn'),
+    productDropdown: document.getElementById('productDropdown'),
+    barcodeDropdown: document.getElementById('barcodeDropdown'),
+    productBarcodeInput: document.getElementById('productBarcodeInput'),
+    productBarcodeClearBtn: document.getElementById('productBarcodeClearBtn'),
+    weightInput: document.getElementById('weightInput'),
+    generateBtn: document.getElementById('generateBtn'),
+    barcodeSvg: document.getElementById('barcodeSvg'),
+    barcodeCaption: document.getElementById('barcodeCaption'),
+    infoProductName: document.getElementById('infoProductName'),
+    infoProductBarcode: document.getElementById('infoProductBarcode'),
+    infoWeight: document.getElementById('infoWeight'),
+    infoCheckDigit: document.getElementById('infoCheckDigit'),
+    historyList: document.getElementById('historyList'),
+    clearBtn: document.getElementById('clearBtn'),
+    scanBtn: document.getElementById('scanBtn'),
+    scanModal: document.getElementById('scanModal'),
+    scanVideo: document.getElementById('scanVideo'),
+    scanCloseBtn: document.getElementById('scanCloseBtn'),
+    scanStatus: document.getElementById('scanStatus'),
+    scanTorchBtn: document.getElementById('scanTorchBtn'),
+    scanZoomBtn: document.getElementById('scanZoomBtn'),
+    scanCaptureBtn: document.getElementById('scanCaptureBtn'),
+    scanEngineBtn: document.getElementById('scanEngineBtn'),
+    qrcodeArea: document.getElementById('qrcodeArea'),
+    codeFormatCheck: document.getElementById('codeFormatCheck')
+};
+
+document.addEventListener('DOMContentLoaded', function () {
+    loadHistory();
+    bindEvents();
+    checkVersionUpdate();
+    reportPageView();
+    reportVisitor();
+    initCodeFormatCheck();
+});
+
+// 从 API 搜索商品名称（散称商品）
+function searchProductsByNameFromAPI(keyword) {
+    return fetch(API_BASE + '/products-s/search?keyword=' + encodeURIComponent(keyword) + '&limit=20')
+        .then(response => response.json())
+        .then(result => result.data || [])
+        .catch(error => {
+            console.error('API 搜索失败', error);
+            return [];
+        });
+}
+
+// 从 API 查询商品（条码或编码）（散称商品）
+function searchProductFromAPI(input) {
+    return fetch(API_BASE + '/products-s/query?input=' + encodeURIComponent(input))
+        .then(response => response.json())
+        .then(result => {
+            if (result.found) {
+                return {
+                    type: result.type,
+                    product: result.product,
+                    relatedBarcodes: result.relatedBarcodes || []
+                };
+            }
+            return { type: null, product: null, relatedBarcodes: [] };
+        })
+        .catch(error => {
+            console.error('API 查询失败', error);
+            return { type: null, product: null, relatedBarcodes: [] };
+        });
+}
+
+// 显示商品名称搜索下拉菜单
+function showProductDropdown(products) {
+    if (!dom.productDropdown) return;
+
+    if (products.length === 0) {
+        dom.productDropdown.innerHTML = '';
+        dom.productDropdown.style.display = 'none';
+        return;
+    }
+
+    let html = '';
+    products.forEach((product, index) => {
+        html += `
+            <div class="product-dropdown-item" data-code="${product.code}" data-barcode="${product.barcode}" data-name="${product.name}" style="animation-delay: ${index * 0.05}s">
+                <span class="product-dropdown-name">${highlightKeyword(product.name, dom.productNameInput.value)}</span>
+                <span class="product-dropdown-code">${product.code}</span>
+            </div>
+        `;
+    });
+
+    dom.productDropdown.innerHTML = html;
+    dom.productDropdown.style.display = 'block';
+
+    dom.productDropdown.querySelectorAll('.product-dropdown-item').forEach(item => {
+        item.addEventListener('click', function() {
+            const code = this.getAttribute('data-code');
+            const barcode = this.getAttribute('data-barcode');
+            const name = this.getAttribute('data-name');
+            selectProduct(code, barcode, name);
+        });
+    });
+}
+
+// 选择商品
+function selectProduct(code, barcode, name) {
+    currentProduct = { code, barcode, name };
+    dom.productNameInput.value = name;
+
+    const shortBarcode = String(barcode).trim().substring(0, 7);
+    dom.productBarcodeInput.value = shortBarcode;
+
+    if (dom.productDropdown) {
+        dom.productDropdown.style.display = 'none';
+    }
+
+    updateProductClearBtn();
+    updateProductBarcodeClearBtn();
+    dom.weightInput.focus();
+}
+
+// 按条码/编码模糊搜索商品（散称商品）
+function searchByBarcodeFromAPI(keyword) {
+    return fetch(API_BASE + '/products-s/search-barcode?keyword=' + encodeURIComponent(keyword) + '&limit=20')
+        .then(response => response.json())
+        .then(result => result.data || [])
+        .catch(error => {
+            console.error('API 条码搜索失败', error);
+            return [];
+        });
+}
+
+// 显示条码搜索下拉菜单
+function showBarcodeDropdown(products) {
+    if (!dom.barcodeDropdown) return;
+
+    if (products.length === 0) {
+        dom.barcodeDropdown.innerHTML = '';
+        dom.barcodeDropdown.style.display = 'none';
+        return;
+    }
+
+    const keyword = dom.productBarcodeInput.value.trim();
+    let html = '';
+    products.forEach((product, index) => {
+        const shortBarcode = String(product.barcode).trim().substring(0, 7);
+        html += `
+            <div class="product-dropdown-item barcode-item" data-code="${product.code}" data-barcode="${product.barcode}" data-name="${product.name}" style="animation-delay: ${index * 0.05}s">
+                <div class="barcode-item-top">
+                    <span class="barcode-item-barcode">${highlightKeyword(shortBarcode, keyword)}</span>
+                    <span class="barcode-item-code">${highlightKeyword(product.code, keyword)}</span>
+                </div>
+                <div class="barcode-item-name">${product.name}</div>
+            </div>
+        `;
+    });
+
+    dom.barcodeDropdown.innerHTML = html;
+    dom.barcodeDropdown.style.display = 'block';
+
+    dom.barcodeDropdown.querySelectorAll('.product-dropdown-item').forEach(item => {
+        item.addEventListener('click', function() {
+            const barcode = this.getAttribute('data-barcode');
+            const name = this.getAttribute('data-name');
+            const code = this.getAttribute('data-code');
+
+            currentProduct = { code, barcode, name };
+            const shortBarcode = String(barcode).trim().substring(0, 7);
+            dom.productBarcodeInput.value = shortBarcode;
+            dom.barcodeDropdown.style.display = 'none';
+            updateProductBarcodeClearBtn();
+            if (dom.productNameInput) {
+                dom.productNameInput.value = name;
+                updateProductClearBtn();
+            }
+            dom.weightInput.focus();
+        });
+    });
+}
+
+// 更新商品名称输入框清空按钮状态
+function updateProductClearBtn() {
+    if (!dom.productClearBtn) return;
+    const hasValue = dom.productNameInput.value && dom.productNameInput.value.trim().length > 0;
+    if (hasValue) dom.productClearBtn.classList.remove('hidden');
+    else dom.productClearBtn.classList.add('hidden');
+}
+
+// 更新商品条码输入框清空按钮状态
+function updateProductBarcodeClearBtn() {
+    if (!dom.productBarcodeClearBtn) return;
+    const hasValue = dom.productBarcodeInput.value && dom.productBarcodeInput.value.trim().length > 0;
+    if (hasValue) dom.productBarcodeClearBtn.classList.remove('hidden');
+    else dom.productBarcodeClearBtn.classList.add('hidden');
+}
+
+function bindEvents() {
+    dom.generateBtn.addEventListener('click', generateBarcode);
+    if (dom.clearBtn) {
+        dom.clearBtn.addEventListener('click', clearHistory);
+    }
+
+    dom.productBarcodeInput.addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') {
+            if (dom.barcodeDropdown && dom.barcodeDropdown.style.display === 'block') {
+                dom.barcodeDropdown.style.display = 'none';
+            }
+            generateBarcode();
+        }
+    });
+    dom.weightInput.addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') generateBarcode();
+    });
+
+    // 商品条码清空按钮
+    if (dom.productBarcodeClearBtn) {
+        dom.productBarcodeClearBtn.addEventListener('click', function () {
+            dom.productBarcodeInput.value = '';
+            dom.productBarcodeInput.focus();
+            updateProductBarcodeClearBtn();
+        });
+    }
+    dom.productBarcodeInput.addEventListener('input', updateProductBarcodeClearBtn);
+    dom.productBarcodeInput.addEventListener('keyup', updateProductBarcodeClearBtn);
+    dom.productBarcodeInput.addEventListener('change', updateProductBarcodeClearBtn);
+    dom.productBarcodeInput.addEventListener('focus', updateProductBarcodeClearBtn);
+    dom.productBarcodeInput.addEventListener('paste', () => setTimeout(updateProductBarcodeClearBtn, 0));
+    dom.productBarcodeInput.addEventListener('cut', () => setTimeout(updateProductBarcodeClearBtn, 0));
+
+    // 条码模糊搜索
+    let barcodeSearchTimeout;
+    dom.productBarcodeInput.addEventListener('input', function() {
+        clearTimeout(barcodeSearchTimeout);
+        const keyword = this.value.trim();
+        barcodeSearchTimeout = setTimeout(() => {
+            if (keyword && keyword.length >= 1) {
+                searchByBarcodeFromAPI(keyword).then(results => {
+                    showBarcodeDropdown(results);
+                });
+            } else {
+                showBarcodeDropdown([]);
+            }
+        }, 200);
+    });
+
+    dom.productBarcodeInput.addEventListener('focus', function() {
+        const keyword = this.value.trim();
+        if (keyword) {
+            searchByBarcodeFromAPI(keyword).then(results => {
+                showBarcodeDropdown(results);
+            });
+        }
+    });
+
+    dom.productBarcodeInput.addEventListener('blur', function() {
+        setTimeout(() => {
+            if (dom.barcodeDropdown) {
+                dom.barcodeDropdown.style.display = 'none';
+            }
+        }, 200);
+    });
+
+    // 扫码按钮
+    if (dom.scanBtn) {
+        dom.scanBtn.addEventListener('click', startScan);
+    }
+    if (dom.scanCloseBtn) {
+        dom.scanCloseBtn.addEventListener('click', stopScan);
+    }
+    if (dom.scanCaptureBtn) {
+        dom.scanCaptureBtn.addEventListener('click', manualCapture);
+    }
+    if (dom.scanEngineBtn) {
+        dom.scanEngineBtn.addEventListener('click', switchEngine);
+    }
+
+    // 商品名称搜索事件
+    if (dom.productNameInput) {
+        let searchTimeout;
+        dom.productNameInput.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            const keyword = this.value.trim();
+            searchTimeout = setTimeout(() => {
+                if (keyword) {
+                    searchProductsByNameFromAPI(keyword).then(results => {
+                        showProductDropdown(results);
+                    });
+                } else {
+                    showProductDropdown([]);
+                    currentProduct = null;
+                }
+            }, 200);
+        });
+
+        dom.productNameInput.addEventListener('focus', function() {
+            const keyword = this.value.trim();
+            if (keyword) {
+                searchProductsByNameFromAPI(keyword).then(results => {
+                    showProductDropdown(results);
+                });
+            }
+        });
+
+        dom.productNameInput.addEventListener('blur', function() {
+            setTimeout(() => {
+                if (dom.productDropdown) {
+                    dom.productDropdown.style.display = 'none';
+                }
+            }, 200);
+        });
+
+        // 清空按钮
+        if (dom.productClearBtn) {
+            dom.productClearBtn.addEventListener('click', function() {
+                dom.productNameInput.value = '';
+                dom.productNameInput.focus();
+                updateProductClearBtn();
+                currentProduct = null;
+                if (dom.productDropdown) {
+                    dom.productDropdown.style.display = 'none';
+                }
+            });
+        }
+
+        dom.productNameInput.addEventListener('keyup', updateProductClearBtn);
+        dom.productNameInput.addEventListener('change', updateProductClearBtn);
+        dom.productNameInput.addEventListener('paste', () => setTimeout(updateProductClearBtn, 0));
+        dom.productNameInput.addEventListener('cut', () => setTimeout(updateProductClearBtn, 0));
+    }
+}
+
+function generateBarcode() {
+    const productBarcode = dom.productBarcodeInput.value.trim();
+    const weight = dom.weightInput.value.trim();
+
+    if (!productBarcode) {
+        showToast('请输入商品条码', 'warning');
+        return;
+    }
+    if (!weight) {
+        showToast('请输入重量', 'warning');
+        return;
+    }
+
+    const result = generateWeightBarcode(productBarcode, weight);
+
+    if (result.error) {
+        showToast(result.error, 'error');
+        return;
+    }
+
+    drawCode(result.fullBarcode);
+    dom.barcodeCaption.textContent = result.fullBarcode;
+    dom.infoProductBarcode.textContent = result.productBarcode;
+    dom.infoWeight.textContent = result.weightKg + ' 千克 (' + result.weightStr + '克)';
+    dom.infoCheckDigit.textContent = result.checkDigit;
+
+    const saveHistory = function(productName, productCode) {
+        addToHistory(result.fullBarcode, productName, productCode, result.productBarcode, result.weightKg);
+    };
+
+    dom.infoProductName.textContent = '查询中...';
+    dom.productNameInput.value = '';
+    currentProduct = null;
+    updateProductClearBtn();
+    searchProductFromAPI(productBarcode).then(queryResult => {
+        if (queryResult.product) {
+            currentProduct = {
+                code: queryResult.product.code,
+                barcode: queryResult.product.barcode,
+                name: queryResult.product.name
+            };
+            dom.productNameInput.value = queryResult.product.name;
+            updateProductClearBtn();
+            dom.infoProductName.textContent = queryResult.product.name;
+            saveHistory(queryResult.product.name, queryResult.product.code);
+            reportBarcodeGenerated(result.fullBarcode, queryResult.product.name, 'weight');
+        } else {
+            currentProduct = null;
+            dom.infoProductName.textContent = '未找到商品';
+            saveHistory(null, null);
+            reportBarcodeGenerated(result.fullBarcode, '', 'weight');
+        }
+    });
+}
+
+function drawBarcode(code) {
+    try {
+        const container = dom.barcodeSvg.parentElement;
+        const containerRect = container.getBoundingClientRect();
+        const targetHeight = Math.max(30, containerRect.height - 20);
+
+        JsBarcode(dom.barcodeSvg, code, {
+            format: "EAN13",
+            lineColor: "#000",
+            width: 2,
+            height: targetHeight,
+            displayValue: false,
+            fontSize: 26,
+            margin: 10,
+            background: "#ffffff"
+        });
+
+        dom.barcodeSvg.removeAttribute('width');
+        dom.barcodeSvg.removeAttribute('height');
+        dom.barcodeSvg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+
+        try {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            const children = dom.barcodeSvg.querySelectorAll('*');
+            children.forEach(ch => {
+                if (typeof ch.getBBox === 'function') {
+                    const b = ch.getBBox();
+                    if (b.width || b.height) {
+                        minX = Math.min(minX, b.x);
+                        minY = Math.min(minY, b.y);
+                        maxX = Math.max(maxX, b.x + b.width);
+                        maxY = Math.max(maxY, b.y + b.height);
+                    }
+                }
+            });
+
+            if (!isFinite(minX) || !isFinite(minY)) throw new Error('empty bbox');
+
+            const pad = 6;
+            const vbX = Math.floor(minX - pad);
+            const vbY = Math.floor(minY - pad);
+            const vbW = Math.ceil((maxX - minX) + pad * 2);
+            const vbH = Math.ceil((maxY - minY) + pad * 2);
+            dom.barcodeSvg.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
+        } catch (err) {
+            const container = dom.barcodeSvg.parentElement;
+            const rect = container.getBoundingClientRect();
+            dom.barcodeSvg.setAttribute('viewBox', `0 0 ${Math.ceil(rect.width)} ${Math.ceil(rect.height)}`);
+        }
+    } catch (e) {
+        showToast("生成失败：" + e.message, 'error');
+    }
+}
+
+// 按用户选择的类型绘制：条码(svg) ↔ 二维码(qrcodeArea)
+function showBarcodeAreaOnly() {
+    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'none';
+    if (dom.barcodeSvg) dom.barcodeSvg.style.display = '';
+}
+function showQrAreaOnly() {
+    if (dom.qrcodeArea) dom.qrcodeArea.style.display = 'block';
+    if (dom.barcodeSvg) dom.barcodeSvg.style.display = 'none';
+}
+function drawCode(content) {
+    if (getCodeFormatDefault() === 'qrcode' && dom.qrcodeArea) {
+        if (drawQrCode(dom.qrcodeArea, content)) {
+            showQrAreaOnly();
+            return;
+        }
+        setCodeFormatDefault('barcode');
+        refreshCodeFormatCheck();
+        if (typeof showToast === 'function') showToast('二维码组件未加载，已切换为条码', 'warning');
+    }
+    showBarcodeAreaOnly();
+    drawBarcode(content);
+}
+
+// 点击分段切换时，用上次的内容按新类型重绘
+window.__codeFormatChanged__ = function () {
+    var content = dom.barcodeCaption ? dom.barcodeCaption.textContent : '';
+    if (content) drawCode(content);
+};
+
+// 上报条码生成统计
+function reportBarcodeGenerated(barcode, name, type) {
+    try {
+        var url = API_BASE + '/stats/barcode';
+        var data = JSON.stringify({
+            barcode: barcode || '',
+            name: name || '',
+            type: type || 'weight'
+        });
+        fetch(url, {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: data
+        }).catch(function(){});
+    } catch(e) {}
+}
+
+// --- 历史记录管理 ---
+function addToHistory(fullBarcode, productName, productCode, productBarcode, weightKg) {
+    const trimmed = String(fullBarcode).trim();
+    const now = new Date();
+    const timeStr = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${padZero(now.getHours())}:${padZero(now.getMinutes())}:${padZero(now.getSeconds())}`;
+
+    const newItem = {
+        id: Date.now(),
+        fullBarcode: trimmed,
+        productBarcode: productBarcode || null,
+        weightKg: weightKg,
+        time: timeStr,
+        productCode: productCode || null,
+        productName: productName || null
+    };
+
+    historyData = historyData.filter(item => item.fullBarcode !== trimmed);
+
+    historyData.unshift(newItem);
+
+    if (historyData.length > 20) {
+        historyData.length = 20;
+    }
+
+    saveToLocalStorage();
+    renderHistoryList();
+}
+
+function renderHistoryList() {
+    if (!dom.historyList) return;
+    dom.historyList.innerHTML = '';
+
+    if (historyData.length === 0) {
+        dom.historyList.innerHTML = '<li class="empty-tip">暂无历史记录</li>';
+        return;
+    }
+
+    historyData.forEach(item => {
+        const li = document.createElement('li');
+        li.className = 'history-item';
+
+        li.addEventListener('click', () => restoreFromHistory(item));
+
+        let productHtml = '';
+        if (item.productName) {
+            productHtml = `
+                <div class="history-product">
+                    <span class="history-product-code">编码: ${item.productCode || '-'}</span>
+                    <span class="history-product-name">商品: ${item.productName}</span>
+                    <span class="history-product-barcodes">重量: ${item.weightKg} kg</span>
+                </div>
+            `;
+        } else {
+            productHtml = `
+                <div class="history-product">
+                    <span class="history-product-name">重量: ${item.weightKg} kg</span>
+                </div>
+            `;
+        }
+
+        li.innerHTML = `
+            <div class="history-info">
+                <span class="history-code">${item.fullBarcode}</span>
+                <span class="history-time">${item.time}</span>
+                ${productHtml}
+            </div>
+            <button class="btn-delete-item" data-id="${item.id}">×</button>
+        `;
+
+        const deleteBtn = li.querySelector('.btn-delete-item');
+        deleteBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteHistoryItem(item.id);
+        });
+
+        dom.historyList.appendChild(li);
+    });
+}
+
+function restoreFromHistory(item) {
+    if (item.productName && dom.productNameInput) {
+        dom.productNameInput.value = item.productName;
+        updateProductClearBtn();
+        currentProduct = {
+            code: item.productCode,
+            barcode: item.productBarcode,
+            name: item.productName
+        };
+    }
+
+    if (item.productBarcode && dom.productBarcodeInput) {
+        const shortBarcode = String(item.productBarcode).trim().substring(0, 7);
+        dom.productBarcodeInput.value = shortBarcode;
+        updateProductBarcodeClearBtn();
+    }
+
+    if (item.weightKg !== undefined && item.weightKg !== null && dom.weightInput) {
+        dom.weightInput.value = String(item.weightKg);
+    }
+
+    drawCode(item.fullBarcode);
+    if (dom.barcodeCaption) dom.barcodeCaption.textContent = item.fullBarcode;
+
+    if (dom.infoProductName) dom.infoProductName.textContent = item.productName || '-';
+    if (dom.infoProductBarcode) dom.infoProductBarcode.textContent = item.productBarcode || (item.fullBarcode ? item.fullBarcode.substring(0, 7) : '-');
+    if (dom.infoWeight) {
+        const grams = Math.round((item.weightKg || 0) * 1000);
+        const weightStr = String(grams).padStart(5, '0');
+        dom.infoWeight.textContent = item.weightKg + ' 千克 (' + weightStr + '克)';
+    }
+    if (dom.infoCheckDigit) dom.infoCheckDigit.textContent = item.fullBarcode ? item.fullBarcode.slice(-1) : '-';
+}
+
+function deleteHistoryItem(id) {
+    historyData = historyData.filter(item => item.id !== id);
+    saveToLocalStorage();
+    renderHistoryList();
+}
+
+function clearHistory() {
+    showConfirmModal({
+        title: '清空历史记录',
+        message: '确定要清空所有历史记录吗？此操作不可恢复。',
+        confirmText: '清空',
+        confirmClass: 'btn-danger',
+        onConfirm: function() {
+            historyData = [];
+            saveToLocalStorage();
+            renderHistoryList();
+        }
+    });
+}
+
+// --- 本地存储操作 ---
+function saveToLocalStorage() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(historyData));
+}
+
+function loadHistory() {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+        try {
+            historyData = JSON.parse(stored);
+            const seen = new Set();
+            historyData = historyData.filter(item => {
+                if (!item || typeof item.fullBarcode !== 'string') return false;
+                if (seen.has(item.fullBarcode)) return false;
+                seen.add(item.fullBarcode);
+                return true;
+            });
+        } catch (e) {
+            console.error("解析历史数据出错", e);
+        }
+    }
+    renderHistoryList();
+}
+
+// --- 工具函数 ---
+function padZero(num) {
+    return num < 10 ? '0' + num : num;
+}
+
+// ====== 扫码结果处理（weight-barcode 专用逻辑）======
+// 注意：scanActive 和 stopScan 由 scanner.js 的 onScanSuccess 统一处理，
+//       本文件只需实现 handleScanResult 解析重量条码/店内码即可。
+
+// 从店内码（98/99开头，16位以上）中提取7位商品条码
+function extractProductCode(text) {
+    var digits = String(text).replace(/\D/g, '');
+    if (digits.length >= 16 && (digits.substring(0, 2) === '98' || digits.substring(0, 2) === '99')) {
+        return digits.substring(2, 9);
+    }
+    return '';
+}
+
+function handleScanResult(text) {
+    var digits = String(text).replace(/\D/g, '');
+
+    // 店内码（98/99开头，16位以上）：只提取7位商品条码，不含重量信息
+    var storeCode = extractProductCode(digits);
+    if (storeCode) {
+        if (navigator.vibrate) navigator.vibrate(80);
+        dom.productBarcodeInput.value = storeCode;
+        updateProductBarcodeClearBtn();
+        dom.scanStatus.textContent = '识别成功（店内码）: 商品条码 ' + storeCode;
+        dom.scanStatus.className = 'scan-status success';
+        setTimeout(function() {
+            generateBarcode();
+        }, 300);
+        return;
+    }
+
+    // 13 位重量条码（包括 22 开头的格式）：7位商品码 + 5位重量 + 1位校验码
+    if (digits.length === 13) {
+        var productBarcode = digits.substring(0, 7);
+        var weightGrams = parseInt(digits.substring(7, 12), 10);
+        var checkDigit = digits.substring(12, 13);
+        if (/^\d{7}$/.test(productBarcode) && !isNaN(weightGrams) && weightGrams >= 0 && weightGrams <= 99999) {
+            if (navigator.vibrate) navigator.vibrate(80);
+            dom.productBarcodeInput.value = productBarcode;
+            dom.weightInput.value = (weightGrams / 1000).toFixed(3);
+            updateProductBarcodeClearBtn();
+            dom.scanStatus.textContent = '识别成功: ' + productBarcode + ' / ' + (weightGrams / 1000).toFixed(3) + 'kg';
+            dom.scanStatus.className = 'scan-status success';
+            setTimeout(function() {
+                showScannedBarcode(digits, productBarcode, weightGrams, checkDigit);
+            }, 300);
+            return;
+        }
+    }
+    // 长度不足或格式不对，直接填入商品条码
+    if (navigator.vibrate) navigator.vibrate(80);
+    var raw = String(text).trim();
+    dom.productBarcodeInput.value = raw;
+    updateProductBarcodeClearBtn();
+    dom.scanStatus.textContent = '已填入: ' + raw;
+    dom.scanStatus.className = 'scan-status success';
+}
+
+function showScannedBarcode(fullCode, productBarcode, weightGrams, checkDigit) {
+    drawCode(fullCode);
+    dom.barcodeCaption.textContent = fullCode;
+    dom.infoProductBarcode.textContent = productBarcode;
+    dom.infoWeight.textContent = (weightGrams / 1000).toFixed(3) + ' 千克 (' + String(weightGrams).padStart(5, '0') + '克)';
+    dom.infoCheckDigit.textContent = checkDigit;
+
+    var saveHistory = function(productName, productCode) {
+        addToHistory(fullCode, productName, productCode, productBarcode, weightGrams / 1000);
+    };
+
+    dom.infoProductName.textContent = '查询中...';
+    dom.productNameInput.value = '';
+    currentProduct = null;
+    updateProductClearBtn();
+    searchProductFromAPI(productBarcode).then(queryResult => {
+        if (queryResult.product) {
+            currentProduct = {
+                code: queryResult.product.code,
+                barcode: queryResult.product.barcode,
+                name: queryResult.product.name
+            };
+            dom.productNameInput.value = queryResult.product.name;
+            updateProductClearBtn();
+            dom.infoProductName.textContent = queryResult.product.name;
+            saveHistory(queryResult.product.name, queryResult.product.code);
+            reportBarcodeGenerated(fullCode, queryResult.product.name, 'weight');
+        } else {
+            currentProduct = null;
+            dom.infoProductName.textContent = '未找到商品';
+            saveHistory(null, null);
+            reportBarcodeGenerated(fullCode, '', 'weight');
+        }
+    });
+}

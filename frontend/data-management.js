@@ -1,0 +1,1826 @@
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+// 读取登录态：优先 localStorage（保持登录），其次 sessionStorage（会话级）
+const _lsToken = localStorage.getItem('adminToken');
+const _ssToken = sessionStorage.getItem('adminToken');
+const _token = _lsToken || _ssToken || '';
+const _tokenExpiresAt = parseInt(localStorage.getItem('adminTokenExpiresAt') || sessionStorage.getItem('adminTokenExpiresAt')) || 0;
+
+const state = {
+    store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
+    token: _token,                                  // 会话 token
+    tokenExpiresAt: _tokenExpiresAt,                // token 过期时间戳
+    rememberLogin: !!_lsToken,                      // 是否保持登录（由 token 存储位置决定）
+    page: 1,                                        // 商品列表当前页码
+    pageSize: 20,                                   // 每页条数
+    keyword: '',                                    // 商品列表搜索关键词
+    sort: 'asc',                                    // 商品列表排序：'asc'(正序) | 'desc'(倒序)
+    total: 0,                                       // 商品列表总条数（用于分页计算）
+    parsedImportData: null,                         // 预览解析后的待导入数据（确认导入前暂存）
+    blacklist: [],                                  // 导入黑名单 [{ key, note, addedAt }]
+    blPage: 1,                                      // 黑名单明细当前页码
+    blPageSize: 20,                                 // 黑名单明细每页条数
+    annList: [],                                    // 公告列表（全部，含禁用）
+    annEditingId: null,                             // 当前编辑中的公告 ID（null 表示未选中）
+    annEditingDraft: null,                          // 当前编辑中的公告草稿对象
+    annImages: [],                                  // 公告图片 URL 列表（编辑中暂存）
+    currentDiff: null,                              // 当前快照差异对比结果（added/removed/changed）
+    currentDiffTab: 'added'                         // 差异对比当前激活的标签页：'added' | 'removed' | 'changed'
+};
+
+// ====== 公告图片管理样式 ======
+// 随 JS 注入，避免手机端缓存/部署遗漏旧 CSS 导致缩略图以原图尺寸溢出
+(function injectAnnAdminStyles() {
+    if (document.getElementById('ann-admin-style')) return;
+    var css =
+        '.ann-img-list{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 6px;}' +
+        '.ann-img-item{position:relative;width:96px;height:96px;max-width:100%;border-radius:8px;overflow:hidden;border:1px solid #e0e0e0;background:#fafafa;flex-shrink:0;}' +
+        '.ann-img-item img{width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block;}' +
+        '.ann-img-remove{position:absolute;top:2px;right:2px;width:22px;height:22px;min-width:0;min-height:0;padding:0;margin:0;border:none;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;}' +
+        '.ann-img-remove:hover{background:rgba(220,38,38,.85);}' +
+        '.ann-img-empty{color:#bbb;font-size:13px;padding:8px 0;}' +
+        '@media screen and (max-width:768px){' +
+            '.ann-img-item{width:72px;height:72px;}' +
+            '.ann-img-remove{width:24px;height:24px;min-width:0;min-height:0;top:3px;right:3px;}' +
+            '#annImgUploadBtn{order:1;}' +
+            '#annImgUrlBtn{order:2;}' +
+            '#annImgUrl{order:3;flex:0 0 100% !important;width:100% !important;min-width:0 !important;margin-top:2px;}' +
+        '}';
+    var el = document.createElement('style');
+    el.id = 'ann-admin-style';
+    el.textContent = css;
+    document.head.appendChild(el);
+})();
+
+// 获取当前登录态使用的存储（localStorage 保持登录 / sessionStorage 会话级）
+function getAuthStorage() {
+    return state.rememberLogin ? localStorage : sessionStorage;
+}
+
+// ====== DOM 引用 ======
+const dom = {
+    storeSelect: document.getElementById('storeSelect'),
+    totalCount: document.getElementById('totalCount'),
+    logoutBtn: document.getElementById('logoutBtn'),
+    authSection: document.getElementById('authSection'),
+    passwordInput: document.getElementById('passwordInput'),
+    loginBtn: document.getElementById('loginBtn'),
+    rememberLogin: document.getElementById('rememberLogin'),
+    authMsg: document.getElementById('authMsg'),
+    loginStatus: document.getElementById('loginStatus'),
+    loginCountdown: document.getElementById('loginCountdown'),
+    apiDebugLink: document.getElementById('apiDebugLink'),
+    managePanel: document.getElementById('managePanel'),
+    searchInput: document.getElementById('searchInput'),
+    searchBtn: document.getElementById('searchBtn'),
+    sortBtn: document.getElementById('sortBtn'),
+    listBody: document.getElementById('listBody'),
+    prevBtn: document.getElementById('prevBtn'),
+    nextBtn: document.getElementById('nextBtn'),
+    pageInfo: document.getElementById('pageInfo'),
+    addBarcode: document.getElementById('addBarcode'),
+    addCode: document.getElementById('addCode'),
+    addName: document.getElementById('addName'),
+    addBtn: document.getElementById('addBtn'),
+    fileInput: document.getElementById('fileInput'),
+    pasteInput: document.getElementById('pasteInput'),
+    previewBtn: document.getElementById('previewBtn'),
+    importBtn: document.getElementById('importBtn'),
+    importPreview: document.getElementById('importPreview'),
+    blacklistInput: document.getElementById('blacklistInput'),
+    blacklistNote: document.getElementById('blacklistNote'),
+    blacklistAddBtn: document.getElementById('blacklistAddBtn'),
+    blacklistBody: document.getElementById('blacklistBody'),
+    blacklistDetail: document.getElementById('blacklistDetail'),
+    blacklistToggle: document.getElementById('blacklistToggle'),
+    blacklistCount: document.getElementById('blacklistCount'),
+    blPrevBtn: document.getElementById('blPrevBtn'),
+    blNextBtn: document.getElementById('blNextBtn'),
+    blPageInfo: document.getElementById('blPageInfo'),
+    annList: document.getElementById('annList'),
+    annNewBtn: document.getElementById('annNewBtn'),
+    annEditEmpty: document.getElementById('annEditEmpty'),
+    annEditForm: document.getElementById('annEditForm'),
+    annEnabled: document.getElementById('annEnabled'),
+    annDeleteBtn: document.getElementById('annDeleteBtn'),
+    annResetBtn: document.getElementById('annResetBtn'),
+    annMoveUpBtn: document.getElementById('annMoveUpBtn'),
+    annMoveDownBtn: document.getElementById('annMoveDownBtn'),
+    annMode: document.getElementById('annMode'),
+    annTitle: document.getElementById('annTitle'),
+    annContent: document.getElementById('annContent'),
+    annStatus: document.getElementById('annStatus'),
+    annSaveBtn: document.getElementById('annSaveBtn'),
+    annImgUploadBtn: document.getElementById('annImgUploadBtn'),
+    annImgFile: document.getElementById('annImgFile'),
+    annImgUrl: document.getElementById('annImgUrl'),
+    annImgUrlBtn: document.getElementById('annImgUrlBtn'),
+    annImgList: document.getElementById('annImgList'),
+    exportBtn: document.getElementById('exportBtn'),
+    exportExcelBtn: document.getElementById('exportExcelBtn'),
+    snapRefreshBtn: document.getElementById('snapRefreshBtn'),
+    snapListBody: document.getElementById('snapListBody'),
+    snapDiffSection: document.getElementById('snapDiffSection'),
+    snapDiffTitle: document.getElementById('snapDiffTitle'),
+    snapDiffSummary: document.getElementById('snapDiffSummary'),
+    snapDiffCloseBtn: document.getElementById('snapDiffCloseBtn'),
+    diffAddedCount: document.getElementById('diffAddedCount'),
+    diffRemovedCount: document.getElementById('diffRemovedCount'),
+    diffChangedCount: document.getElementById('diffChangedCount'),
+    diffTableHead: document.getElementById('diffTableHead'),
+    diffTableBody: document.getElementById('diffTableBody')
+};
+
+// ====== 初始化 ======
+document.addEventListener('DOMContentLoaded', function() {
+    bindEvents();
+    // 若本地有有效 token，直接进入（操作接口时 401 会自动登出）
+    if (state.token && state.tokenExpiresAt > Date.now()) {
+        unlockPage();
+        closeLoginModal();
+        enterManagePanel();
+    } else if (state.token) {
+        clearAuthState();
+        lockPage();
+        openLoginModal();
+    } else {
+        lockPage();
+        openLoginModal();
+    }
+    loadCount();
+    checkVersionUpdate();
+    reportPageView();
+    reportVisitor();
+});
+
+function lockPage() {
+    const container = document.querySelector('.container');
+    if (container) container.classList.add('locked');
+}
+
+function unlockPage() {
+    const container = document.querySelector('.container');
+    if (container) container.classList.remove('locked');
+}
+
+function openLoginModal() {
+    const modal = document.getElementById('loginModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    const pwdInput = document.getElementById('loginModalPassword');
+    if (pwdInput) {
+        pwdInput.value = '';
+        setTimeout(function() { pwdInput.focus(); }, 50);
+    }
+    const rememberCb = document.getElementById('loginModalRemember');
+    if (rememberCb) {
+        rememberCb.checked = !!localStorage.getItem('adminToken');
+    }
+    const msg = document.getElementById('loginModalMsg');
+    if (msg) { msg.textContent = ''; msg.className = 'login-modal-msg'; }
+}
+
+function closeLoginModal() {
+    const modal = document.getElementById('loginModal');
+    if (modal) modal.classList.add('hidden');
+}
+
+function doModalLogin() {
+    const pwdInput = document.getElementById('loginModalPassword');
+    const password = pwdInput ? pwdInput.value.trim() : '';
+    const msg = document.getElementById('loginModalMsg');
+    const confirmBtn = document.getElementById('loginModalConfirm');
+    if (!password) {
+        if (msg) { msg.textContent = '请输入口令'; msg.className = 'login-modal-msg error'; }
+        return;
+    }
+    if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = '登录中...'; }
+    fetch(API_BASE + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: password })
+    })
+    .then(function(r) { return r.json().catch(function() { return { success: false }; }); })
+    .then(function(data) {
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = '登录'; }
+        if (data.success) {
+            const rememberCb = document.getElementById('loginModalRemember');
+            state.rememberLogin = !!(rememberCb && rememberCb.checked);
+            state.token = data.token;
+            state.tokenExpiresAt = data.expiresAt;
+            const storage = getAuthStorage();
+            storage.setItem('adminToken', data.token);
+            storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
+            if (!state.rememberLogin) {
+                localStorage.removeItem('adminToken');
+                localStorage.removeItem('adminTokenExpiresAt');
+            }
+            if (msg) { msg.textContent = '登录成功'; msg.className = 'login-modal-msg success'; }
+            setTimeout(function() {
+                closeLoginModal();
+                unlockPage();
+                enterManagePanel();
+            }, 300);
+        } else {
+            if (msg) { msg.textContent = data.message || '口令错误'; msg.className = 'login-modal-msg error'; }
+        }
+    })
+    .catch(function() {
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = '登录'; }
+        if (msg) { msg.textContent = '登录失败，请检查服务连接'; msg.className = 'login-modal-msg error'; }
+    });
+}
+
+function checkSession() {
+    return fetch(API_BASE + '/auth/session', {
+        method: 'GET',
+        headers: { 'X-Admin-Token': state.token }
+    })
+        .then(r => r.json().catch(() => ({ success: false, loggedIn: false })))
+        .then(data => {
+            if (data.success && data.loggedIn) {
+                // 更新过期时间
+                state.tokenExpiresAt = data.expiresAt;
+                getAuthStorage().setItem('adminTokenExpiresAt', String(data.expiresAt));
+                return true;
+            }
+            return false;
+        })
+        .catch(() => false);
+}
+
+function bindEvents() {
+    dom.storeSelect.addEventListener('change', function() {
+        state.store = this.value;
+        state.page = 1;
+        state.keyword = '';
+        dom.searchInput.value = '';
+        dom.snapDiffSection.style.display = 'none';
+        state.blacklist = [];
+        state.blPage = 1;
+        loadCount();
+        if (state.token) {
+            loadList();
+            loadSnapshots();
+            loadBlacklist();
+        }
+    });
+    dom.loginBtn.addEventListener('click', doLogin);
+    dom.passwordInput.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') doLogin();
+    });
+    // 登录弹窗事件
+    var modalConfirmBtn = document.getElementById('loginModalConfirm');
+    var modalCancelBtn = document.getElementById('loginModalCancel');
+    var modalPassword = document.getElementById('loginModalPassword');
+    var loginModal = document.getElementById('loginModal');
+    if (modalConfirmBtn) modalConfirmBtn.addEventListener('click', doModalLogin);
+    if (modalCancelBtn) modalCancelBtn.addEventListener('click', function() {
+        location.href = 'tm.html';
+    });
+    if (modalPassword) {
+        modalPassword.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') doModalLogin();
+        });
+    }
+    if (dom.logoutBtn) {
+        dom.logoutBtn.addEventListener('click', doLogout);
+    }
+    dom.searchBtn.addEventListener('click', function() {
+        state.page = 1;
+        state.keyword = dom.searchInput.value.trim();
+        loadList();
+    });
+    dom.searchInput.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            state.page = 1;
+            state.keyword = dom.searchInput.value.trim();
+            loadList();
+        }
+    });
+    if (dom.sortBtn) {
+        dom.sortBtn.addEventListener('click', function() {
+            state.sort = state.sort === 'asc' ? 'desc' : 'asc';
+            state.page = 1;
+            dom.sortBtn.textContent = state.sort === 'asc' ? '倒序' : '正序';
+            loadList();
+        });
+    }
+    dom.prevBtn.addEventListener('click', function() {
+        if (state.page > 1) { state.page--; loadList(); }
+    });
+    dom.nextBtn.addEventListener('click', function() {
+        const maxPage = Math.max(1, Math.ceil(state.total / state.pageSize));
+        if (state.page < maxPage) { state.page++; loadList(); }
+    });
+    dom.addBtn.addEventListener('click', addProduct);
+    dom.previewBtn.addEventListener('click', previewImport);
+    dom.importBtn.addEventListener('click', doImport);
+    if (dom.blacklistAddBtn) dom.blacklistAddBtn.addEventListener('click', addBlacklist);
+    if (dom.blacklistToggle) {
+        dom.blacklistToggle.addEventListener('click', function() {
+            if (dom.blacklistDetail) dom.blacklistDetail.classList.toggle('open');
+        });
+    }
+    if (dom.blPrevBtn) {
+        dom.blPrevBtn.addEventListener('click', function() {
+            if (state.blPage > 1) { state.blPage--; renderBlacklist(); }
+        });
+    }
+    if (dom.blNextBtn) {
+        dom.blNextBtn.addEventListener('click', function() {
+            const maxPage = Math.max(1, Math.ceil(state.blacklist.length / state.blPageSize));
+            if (state.blPage < maxPage) { state.blPage++; renderBlacklist(); }
+        });
+    }
+    if (dom.annNewBtn) dom.annNewBtn.addEventListener('click', createAnnouncement);
+    if (dom.annSaveBtn) dom.annSaveBtn.addEventListener('click', saveAnnouncement);
+    if (dom.annResetBtn) dom.annResetBtn.addEventListener('click', resetAnnouncementDraft);
+    if (dom.annDeleteBtn) dom.annDeleteBtn.addEventListener('click', deleteAnnouncement);
+    if (dom.annMoveUpBtn) dom.annMoveUpBtn.addEventListener('click', function () { moveAnnouncement(-1); });
+    if (dom.annMoveDownBtn) dom.annMoveDownBtn.addEventListener('click', function () { moveAnnouncement(1); });
+    if (dom.annImgUploadBtn) dom.annImgUploadBtn.addEventListener('click', function() {
+        if (!state.annEditingId && !state.annEditingDraft) { showToast('请先新建或选择公告', 'warning'); return; }
+        if (dom.annImgFile) dom.annImgFile.click();
+    });
+    if (dom.annImgFile) dom.annImgFile.addEventListener('change', function() {
+        const file = this.files && this.files[0];
+        if (file) uploadAnnImage(file);
+        this.value = '';
+    });
+    if (dom.annImgUrlBtn) dom.annImgUrlBtn.addEventListener('click', addAnnImageUrl);
+    if (dom.annImgUrl) dom.annImgUrl.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); addAnnImageUrl(); }
+    });
+    dom.exportBtn.addEventListener('click', exportData);
+    dom.exportExcelBtn.addEventListener('click', exportExcel);
+    dom.snapRefreshBtn.addEventListener('click', loadSnapshots);
+    dom.snapDiffCloseBtn.addEventListener('click', function() {
+        dom.snapDiffSection.style.display = 'none';
+    });
+    document.querySelectorAll('.diff-tab').forEach(function(tab) {
+        tab.addEventListener('click', function() {
+            document.querySelectorAll('.diff-tab').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            state.currentDiffTab = this.dataset.tab;
+            renderDiffTab();
+        });
+    });
+}
+
+// ====== 统一请求 ======
+function apiFetch(path, options = {}) {
+    const { method = 'GET', body, auth = false } = options;
+    const headers = { 'Content-Type': 'application/json' };
+    if (auth) {
+        if (!state.token) {
+            return Promise.reject(new Error('未登录'));
+        }
+        headers['X-Admin-Token'] = state.token;
+    }
+    const opts = { method, headers };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    return fetch(API_BASE + path, opts).then(res => {
+        // 401 表示 token 过期，清除登录状态
+        if (res.status === 401 && auth) {
+            clearAuthState();
+            showToast('会话已过期，请重新登录', 'error');
+        }
+        return res;
+    });
+}
+
+function clearAuthState() {
+    state.token = '';
+    state.tokenExpiresAt = 0;
+    state.rememberLogin = false;
+    // 清除两种存储中的登录态，避免残留
+    sessionStorage.removeItem('adminToken');
+    sessionStorage.removeItem('adminTokenExpiresAt');
+    localStorage.removeItem('adminToken');
+    localStorage.removeItem('adminTokenExpiresAt');
+    if (dom.loginStatus) dom.loginStatus.style.display = 'none';
+    if (dom.logoutBtn) dom.logoutBtn.style.display = 'none';
+    if (dom.apiDebugLink) dom.apiDebugLink.style.display = 'none';
+    if (dom.authSection) dom.authSection.style.display = 'block';
+    if (dom.managePanel) dom.managePanel.style.display = 'none';
+    stopCountdown();
+    // 重新锁定页面，显示登录弹窗
+    lockPage();
+    openLoginModal();
+}
+
+// ====== 登录 ======
+let countdownTimer = null;
+
+function doLogin() {
+    const pwd = dom.passwordInput.value.trim();
+    if (!pwd) {
+        dom.authMsg.textContent = '请输入口令';
+        dom.authMsg.className = 'auth-msg error';
+        return;
+    }
+    dom.loginBtn.disabled = true;
+    dom.loginBtn.textContent = '登录中...';
+    fetch(API_BASE + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pwd })
+    })
+        .then(res => res.json().catch(() => ({ success: false })))
+        .then(data => {
+            dom.loginBtn.disabled = false;
+            dom.loginBtn.textContent = '登录';
+            if (data.success) {
+                state.token = data.token;
+                state.tokenExpiresAt = data.expiresAt;
+                // 根据是否勾选"保持登录"选择存储方式
+                state.rememberLogin = !!(dom.rememberLogin && dom.rememberLogin.checked);
+                const storage = getAuthStorage();
+                storage.setItem('adminToken', data.token);
+                storage.setItem('adminTokenExpiresAt', String(data.expiresAt));
+                dom.authMsg.textContent = '登录成功';
+                dom.authMsg.className = 'auth-msg success';
+                enterManagePanel();
+            } else {
+                dom.authMsg.textContent = data.message || '口令错误';
+                dom.authMsg.className = 'auth-msg error';
+            }
+        })
+        .catch(() => {
+            dom.loginBtn.disabled = false;
+            dom.loginBtn.textContent = '登录';
+            dom.authMsg.textContent = '登录失败，请检查服务连接';
+            dom.authMsg.className = 'auth-msg error';
+        });
+}
+
+function enterManagePanel() {
+    dom.authSection.style.display = 'none';
+    dom.managePanel.style.display = 'block';
+    if (dom.logoutBtn) dom.logoutBtn.style.display = '';
+    if (dom.loginStatus) dom.loginStatus.style.display = '';
+    if (dom.apiDebugLink) {
+        dom.apiDebugLink.style.display = '';
+        dom.apiDebugLink.href = 'api-debug.html?api=' + encodeURIComponent(API_BASE);
+    }
+    startCountdown();
+    loadList();
+    loadSnapshots();
+    loadBlacklist();
+    loadAnnouncementAdmin();
+}
+
+function doLogout() {
+    if (state.token) {
+        fetch(API_BASE + '/auth/logout', {
+            method: 'POST',
+            headers: { 'X-Admin-Token': state.token }
+        }).catch(() => {});
+    }
+    // 清除所有登录态
+    sessionStorage.removeItem('adminToken');
+    sessionStorage.removeItem('adminTokenExpiresAt');
+    localStorage.removeItem('adminToken');
+    localStorage.removeItem('adminTokenExpiresAt');
+    state.token = '';
+    state.tokenExpiresAt = 0;
+    state.rememberLogin = false;
+    // 跳转回首页
+    location.href = 'tm.html';
+}
+
+// 有效期倒计时
+function startCountdown() {
+    stopCountdown();
+    updateCountdown();
+    countdownTimer = setInterval(updateCountdown, 1000);
+}
+
+function stopCountdown() {
+    if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+    }
+}
+
+function updateCountdown() {
+    const remaining = state.tokenExpiresAt - Date.now();
+    if (remaining <= 0) {
+        stopCountdown();
+        if (state.token) {
+            clearAuthState();
+            showToast('会话已过期，请重新登录', 'error');
+        }
+        return;
+    }
+    if (!dom.loginCountdown) return;
+    const mins = Math.floor(remaining / 60000);
+    const secs = Math.floor((remaining % 60000) / 1000);
+    let label;
+    if (remaining < 300000) {
+        label = '<span style="color:#ff4d4f;">还剩 ' + mins + '分' + String(secs).padStart(2, '0') + '秒</span>';
+    } else if (remaining < 3600000) {
+        label = '<span style="color:#fa8c16;">还剩 ' + mins + '分' + String(secs).padStart(2, '0') + '秒</span>';
+    } else {
+        const hours = Math.floor(mins / 60);
+        const m = mins % 60;
+        label = '还剩 ' + hours + '小时' + m + '分';
+    }
+    dom.loginCountdown.innerHTML = label;
+}
+
+// ====== 数据数量 ======
+function loadCount() {
+    apiFetch('/' + state.store + '/count').then(r => r.json()).then(data => {
+        dom.totalCount.textContent = data.count;
+    }).catch(() => {
+        dom.totalCount.textContent = '-';
+    });
+}
+
+// ====== 列表 ======
+function loadList() {
+    const params = new URLSearchParams({
+        page: state.page,
+        pageSize: state.pageSize
+    });
+    if (state.keyword) params.set('keyword', state.keyword);
+    if (state.sort) params.set('sort', state.sort);
+
+    dom.listBody.innerHTML = '<tr><td colspan="4" class="empty-tip">加载中...</td></tr>';
+
+    apiFetch('/' + state.store + '/list?' + params.toString()).then(r => r.json()).then(data => {
+        state.total = data.total;
+        renderList(data);
+        renderPagination(data);
+        loadCount();
+    }).catch(err => {
+        dom.listBody.innerHTML = '<tr><td colspan="4" class="empty-tip">加载失败: ' + err.message + '</td></tr>';
+    });
+}
+
+function renderList(data) {
+    if (!data.data || data.data.length === 0) {
+        dom.listBody.innerHTML = '<tr><td colspan="4" class="empty-tip">暂无数据</td></tr>';
+        return;
+    }
+    let html = '';
+    data.data.forEach(item => {
+        const barcode = escapeHtml(item.barcode);
+        const code = escapeHtml(item.code);
+        const name = escapeHtml(item.name);
+        html += '<tr data-barcode="' + barcode + '">' +
+            '<td class="col-barcode">' + barcode + '</td>' +
+            '<td class="col-code">' + code + '</td>' +
+            '<td class="col-name">' + name + '</td>' +
+            '<td class="col-actions">' +
+                '<button class="btn-primary btn-sm btn-edit" data-barcode="' + barcode + '">编辑</button> ' +
+                '<button class="btn-danger btn-sm" data-barcode="' + barcode + '">删除</button> ' +
+                '<button class="btn-warning btn-sm btn-blacklist" data-code="' + code + '" title="加入导入黑名单（按编码保护该商品全部条码）">拉黑</button>' +
+            '</td>' +
+            '</tr>';
+    });
+    dom.listBody.innerHTML = html;
+
+    dom.listBody.querySelectorAll('.btn-danger').forEach(btn => {
+        btn.addEventListener('click', function() {
+            deleteProduct(this.getAttribute('data-barcode'));
+        });
+    });
+
+    dom.listBody.querySelectorAll('.btn-edit').forEach(btn => {
+        btn.addEventListener('click', function() {
+            startEdit(this.getAttribute('data-barcode'));
+        });
+    });
+
+    dom.listBody.querySelectorAll('.btn-blacklist').forEach(btn => {
+        btn.addEventListener('click', function() {
+            quickAddBlacklist(this.getAttribute('data-code'));
+        });
+    });
+}
+
+function renderPagination(data) {
+    const maxPage = Math.max(1, Math.ceil(data.total / data.pageSize));
+    dom.pageInfo.textContent = data.page + '/' + maxPage + ' (共' + data.total + '条)';
+    dom.prevBtn.disabled = data.page <= 1;
+    dom.nextBtn.disabled = data.page >= maxPage;
+}
+
+// ====== 编辑 ======
+function startEdit(barcode) {
+    const row = dom.listBody.querySelector('tr[data-barcode="' + barcode + '"]');
+    if (!row || row.classList.contains('editing')) return;
+
+    row.classList.add('editing');
+
+    const barcodeCell = row.querySelector('.col-barcode');
+    const codeCell = row.querySelector('.col-code');
+    const nameCell = row.querySelector('.col-name');
+    const actionsCell = row.querySelector('.col-actions');
+
+    const originalBarcode = barcodeCell.textContent.trim();
+    const originalCode = codeCell.textContent.trim();
+    const originalName = nameCell.textContent.trim();
+
+    barcodeCell.innerHTML = '<input type="text" class="edit-input edit-barcode" value="' + escapeHtml(originalBarcode) + '" maxlength="30">';
+    codeCell.innerHTML = '<input type="text" class="edit-input edit-code" value="' + escapeHtml(originalCode) + '" maxlength="50">';
+    nameCell.innerHTML = '<input type="text" class="edit-input edit-name" value="' + escapeHtml(originalName) + '" maxlength="100">';
+    actionsCell.innerHTML = '<button class="btn-success btn-sm btn-save" data-barcode="' + originalBarcode + '">保存</button> ' +
+                           '<button class="btn-warning btn-sm btn-cancel" data-barcode="' + originalBarcode + '">取消</button>';
+
+    row.querySelector('.edit-name').focus();
+
+    row.querySelector('.btn-save').addEventListener('click', function() {
+        saveEdit(originalBarcode, row);
+    });
+
+    row.querySelector('.btn-cancel').addEventListener('click', function() {
+        cancelEdit(originalBarcode);
+    });
+}
+
+function saveEdit(originalBarcode, row) {
+    const newBarcode = row.querySelector('.edit-barcode').value.trim();
+    const newCode = row.querySelector('.edit-code').value.trim();
+    const newName = row.querySelector('.edit-name').value.trim();
+
+    if (!newBarcode || !newCode || !newName) {
+        showToast('请填写完整的条码、编码、名称', 'error');
+        return;
+    }
+
+    apiFetch('/' + state.store + '/' + encodeURIComponent(originalBarcode), {
+        method: 'PUT',
+        body: { barcode: newBarcode, code: newCode, name: newName },
+        auth: true
+    }).then(r => {
+        if (!r.ok) {
+            return r.json().then(err => { throw err; });
+        }
+        return r.json();
+    }).then(data => {
+        if (data.success) {
+            if (data.snapshotWarning) {
+                showToast('修改成功，但快照保存失败: ' + data.snapshotWarning, 'warning');
+            } else {
+                showToast('修改成功', 'success');
+            }
+            loadList();
+        } else {
+            throw data;
+        }
+    }).catch(err => {
+        if (err && err.reason === 'duplicate') {
+            showToast('条码已存在', 'error');
+        } else if (err && err.reason === 'not_found') {
+            showToast('商品不存在', 'error');
+        } else {
+            showToast('修改失败: ' + (err.message || '未知错误'), 'error');
+        }
+    });
+}
+
+function cancelEdit(originalBarcode) {
+    loadList();
+}
+
+// ====== 新增 ======
+function addProduct() {
+    const barcode = dom.addBarcode.value.trim();
+    const code = dom.addCode.value.trim();
+    const name = dom.addName.value.trim();
+
+    if (!barcode || !code || !name) {
+        showToast('请填写完整的条码、编码、名称', 'error');
+        return;
+    }
+
+    apiFetch('/' + state.store, {
+        method: 'POST',
+        body: { barcode, code, name },
+        auth: true
+    }).then(r => {
+        if (!r.ok) {
+            return r.json().then(err => { throw err; });
+        }
+        return r.json();
+    }).then(data => {
+        if (data.success) {
+            if (data.snapshotWarning) {
+                showToast('新增成功，但快照保存失败: ' + data.snapshotWarning, 'warning');
+            } else {
+                showToast('新增成功', 'success');
+            }
+            dom.addBarcode.value = '';
+            dom.addCode.value = '';
+            dom.addName.value = '';
+            dom.addBarcode.focus();
+            loadList();
+        } else {
+            throw data;
+        }
+    }).catch(err => {
+        if (err && err.reason === 'duplicate') {
+            showToast('条码已存在', 'error');
+        } else {
+            showToast('新增失败: ' + (err.message || '未知错误'), 'error');
+        }
+    });
+}
+
+// ====== 删除 ======
+function deleteProduct(barcode) {
+    if (!confirm('确定要删除条码 ' + barcode + ' 吗？')) return;
+
+    apiFetch('/' + state.store + '/' + encodeURIComponent(barcode), {
+        method: 'DELETE',
+        auth: true
+    }).then(r => {
+        if (!r.ok) {
+            return r.json().then(err => { throw err; });
+        }
+        return r.json();
+    }).then(data => {
+        if (data.success) {
+            if (data.snapshotWarning) {
+                showToast('已删除，但快照保存失败: ' + data.snapshotWarning, 'warning');
+            } else {
+                showToast('已删除', 'success');
+            }
+            loadList();
+        } else {
+            throw data;
+        }
+    }).catch(err => {
+        showToast('删除失败: ' + (err.message || '未知错误'), 'error');
+    });
+}
+
+// ====== 导出 ======
+function exportData() {
+    apiFetch('/' + state.store + '/export').then(r => r.blob()).then(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const ts = formatTimestamp(new Date());
+        a.download = state.store + '-' + ts + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('导出成功', 'success');
+    }).catch(err => {
+        showToast('导出失败: ' + err.message, 'error');
+    });
+}
+
+// ====== 导出 Excel ======
+function exportExcel() {
+    apiFetch('/' + state.store + '/export').then(r => r.json()).then(data => {
+        if (!Array.isArray(data) || data.length === 0) {
+            showToast('没有数据可导出', 'warning');
+            return;
+        }
+        // 按编码分组，同一编码的多个条码用逗号连接；跳过误导入的表头行
+        const headerKeywords = ['商品编码', '商品名称', '商品条码'];
+        const grouped = {};
+        const order = [];
+        data.forEach(item => {
+            if (headerKeywords.includes(String(item.code).trim()) ||
+                headerKeywords.includes(String(item.name).trim()) ||
+                headerKeywords.includes(String(item.barcode).trim())) {
+                return;
+            }
+            const key = item.code;
+            if (!grouped[key]) {
+                grouped[key] = { code: item.code, name: item.name, barcodes: [] };
+                order.push(key);
+            }
+            if (item.barcode) grouped[key].barcodes.push(item.barcode);
+        });
+
+        const headers = ['商品编码', '商品名称', '商品条码'];
+        const rows = order.map(key => [
+            grouped[key].code,
+            grouped[key].name,
+            grouped[key].barcodes.join(',')
+        ]);
+
+        const ws = XLSX.utils.aoa_to_sheet([headers].concat(rows));
+        ws['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 30 }];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'data');
+
+        const ts = formatTimestamp(new Date());
+        XLSX.writeFile(wb, state.store + '-' + ts + '.xlsx');
+        showToast('导出成功（共 ' + rows.length + ' 条商品）', 'success');
+    }).catch(err => {
+        showToast('导出失败: ' + err.message, 'error');
+    });
+}
+
+// ====== 导入解析 ======
+function getImportMode() {
+    const checked = document.querySelector('input[name="importMode"]:checked');
+    return checked ? checked.value : 'incremental';
+}
+
+function parseFile(file) {
+    return new Promise((resolve, reject) => {
+        const name = file.name.toLowerCase();
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                if (name.endsWith('.json')) {
+                    const text = e.target.result;
+                    const data = JSON.parse(text);
+                    resolve(normalizeImportArray(data));
+                } else if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv')) {
+                    const data = new Uint8Array(e.target.result);
+                    const wb = XLSX.read(data, { type: 'array' });
+                    resolve(parseWorkbook(wb));
+                } else {
+                    // 尝试当文本解析
+                    const text = e.target.result;
+                    resolve(parseText(text));
+                }
+            } catch (err) {
+                reject(new Error('文件解析失败: ' + err.message));
+            }
+        };
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        if (name.endsWith('.json') || name.endsWith('.csv')) {
+            reader.readAsText(file);
+        } else {
+            reader.readAsArrayBuffer(file);
+        }
+    });
+}
+
+function parseText(text) {
+    text = text.trim();
+    // 先尝试 JSON
+    if (text.startsWith('[') || text.startsWith('{')) {
+        try {
+            const data = JSON.parse(text);
+            return normalizeImportArray(data);
+        } catch (e) {
+            // 不是 JSON，当 CSV 处理
+        }
+    }
+    // 当 CSV 处理：用 XLSX.read 解析
+    const wb = XLSX.read(text, { type: 'string' });
+    return parseWorkbook(wb);
+}
+
+function parseWorkbook(wb) {
+    let sheet = wb.Sheets['data'] || wb.Sheets[wb.SheetNames[0]];
+    if (!sheet) return { valid: [], invalid: 0 };
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    return rowsToItems(rows);
+}
+
+function rowsToItems(rows) {
+    if (!rows || rows.length === 0) return { valid: [], invalid: 0 };
+    let startIdx = 0;
+    // 检测表头：首行含 code/name/barcode 字样（中英文）则跳过
+    const firstRow = rows[0].map(c => String(c).toLowerCase());
+    const headerKeywords = ['code', 'name', 'barcode', '编码', '名称', '条码'];
+    if (firstRow.some(c => headerKeywords.some(k => c.includes(k)))) {
+        startIdx = 1;
+    }
+    const valid = [];
+    let invalid = 0;
+    for (let i = startIdx; i < rows.length; i++) {
+        const row = rows[i];
+        const code = String(row[0] || '').trim();
+        const name = String(row[1] || '').trim();
+        const barcodeCell = String(row[2] || '').trim();
+        if (!code || !name || !barcodeCell) {
+            if (code || name || barcodeCell) invalid++;
+            continue;
+        }
+        // C 列可能逗号分隔多个 barcode
+        const barcodes = barcodeCell.split(',').map(s => s.trim()).filter(Boolean);
+        barcodes.forEach(bc => {
+            valid.push({ barcode: bc, code, name });
+        });
+    }
+    return { valid, invalid };
+}
+
+function normalizeImportArray(arr) {
+    if (!Array.isArray(arr)) {
+        return { valid: [], invalid: 0 };
+    }
+    const valid = [];
+    let invalid = 0;
+    arr.forEach(item => {
+        if (item && item.barcode && item.code && item.name &&
+            String(item.barcode).trim() && String(item.code).trim() && String(item.name).trim()) {
+            valid.push({
+                barcode: String(item.barcode).trim(),
+                code: String(item.code).trim(),
+                name: String(item.name).trim()
+            });
+        } else {
+            invalid++;
+        }
+    });
+    return { valid, invalid };
+}
+
+async function previewImport() {
+    const file = dom.fileInput.files[0];
+    const pasteText = dom.pasteInput.value.trim();
+    let result = null;
+
+    try {
+        if (file) {
+            result = await parseFile(file);
+        } else if (pasteText) {
+            result = parseText(pasteText);
+        } else {
+            showToast('请选择文件或粘贴文本', 'warning');
+            return;
+        }
+    } catch (err) {
+        showToast(err.message, 'error');
+        return;
+    }
+
+    state.parsedImportData = result;
+    const mode = getImportMode();
+    const validCount = result.valid.length;
+    const invalidCount = result.invalid;
+
+    // 估算 JSON 请求体大小，超过 40MB 提示用户（后端限制 50MB）
+    const approxSize = validCount > 0
+        ? JSON.stringify({ data: result.valid.slice(0, 10), mode: 'incremental' }).length * (validCount / 10)
+        : 0;
+    const sizeMB = (approxSize / 1024 / 1024).toFixed(1);
+    const tooLarge = approxSize > 40 * 1024 * 1024;
+
+    let html = '<div class="preview-line">解析结果：<span class="preview-highlight">' + validCount + '</span> 条有效数据';
+    if (invalidCount > 0) {
+        html += '，<span class="preview-warn">' + invalidCount + ' 条无效已跳过</span>';
+    }
+    html += '（约 ' + sizeMB + ' MB）</div>';
+
+    if (mode === 'incremental') {
+        html += '<div class="preview-line">模式：增量更新（按条码合并，已存在则更新，不存在则新增）</div>';
+    } else {
+        html += '<div class="preview-line">模式：全量替换（<span class="preview-warn">将清空现有数据并替换为导入数据</span>）</div>';
+    }
+
+    // 黑名单命中统计（仅增量合并生效；全量替换忽略黑名单）
+    if (mode === 'full') {
+        if (state.blacklist.length > 0) {
+            html += '<div class="preview-line">黑名单：全量替换将<span class="preview-warn">忽略黑名单</span>，完全以导入数据覆盖</div>';
+        }
+    } else {
+        const blMatcher = getBlacklistMatcher();
+        const blHits = result.valid.filter(item => isBlacklistHit(item, blMatcher));
+        if (blHits.length > 0) {
+            const sample = blHits.slice(0, 3).map(i => i.barcode + '/' + i.code + '/' + i.name).join('，');
+            html += '<div class="preview-line">命中黑名单：<span class="preview-warn">' + blHits.length + '</span> 条导入时将跳过（不新增、不修改）' +
+                (blHits.length > 3 ? '，如：' : '：') + escapeHtml(sample) + (blHits.length > 3 ? '…' : '') + '</div>';
+        } else if (state.blacklist.length > 0) {
+            html += '<div class="preview-line">黑名单：本次数据无命中（共 ' + state.blacklist.length + ' 条黑名单规则生效中）</div>';
+        }
+    }
+
+    if (tooLarge) {
+        html += '<div class="preview-error">数据量过大（约 ' + sizeMB + ' MB），超过后端 50MB 限制，请分批导入</div>';
+        dom.importBtn.disabled = true;
+    } else if (validCount > 0) {
+        html += '<div class="preview-line">前3条预览：</div>';
+        result.valid.slice(0, 3).forEach(item => {
+            html += '<div class="preview-line">  ' + escapeHtml(item.barcode) + ' / ' + escapeHtml(item.code) + ' / ' + escapeHtml(item.name) + '</div>';
+        });
+        dom.importBtn.disabled = false;
+    } else {
+        html += '<div class="preview-error">没有有效数据，无法导入</div>';
+        dom.importBtn.disabled = true;
+    }
+
+    dom.importPreview.innerHTML = html;
+    dom.importPreview.style.display = 'block';
+}
+
+function doImport() {
+    if (!state.parsedImportData || state.parsedImportData.valid.length === 0) {
+        showToast('没有可导入的数据', 'warning');
+        return;
+    }
+    const mode = getImportMode();
+    const count = state.parsedImportData.valid.length;
+
+    let confirmMsg = '';
+    if (mode === 'full') {
+        confirmMsg = '全量替换将清空当前所有数据（忽略黑名单）并替换为 ' + count + ' 条新数据，确定继续吗？';
+    } else {
+        confirmMsg = '将导入 ' + count + ' 条数据（增量合并），确定继续吗？';
+    }
+    if (!confirm(confirmMsg)) return;
+
+    dom.importBtn.disabled = true;
+    dom.importBtn.textContent = '导入中...';
+
+    apiFetch('/' + state.store + '/import', {
+        method: 'POST',
+        body: { data: state.parsedImportData.valid, mode },
+        auth: true
+    }).then(r => {
+        if (!r.ok) {
+            return r.json().then(err => { throw err; });
+        }
+        return r.json();
+    }).then(data => {
+        if (data.success) {
+            let msg = '';
+            const bl = data.blacklisted || 0;
+            const blText = bl ? '，黑名单保护 ' + bl + ' 条' : '';
+            if (mode === 'full') {
+                msg = '全量替换完成：共 ' + data.count + ' 条，跳过 ' + data.skipped + ' 条无效' +
+                    (state.blacklist.length ? '（已忽略黑名单）' : '');
+            } else {
+                const diff = data.total - data.previousCount;
+                const diffStr = (diff >= 0 ? '+' : '') + diff;
+                msg = '增量导入完成：新增 ' + data.added + ' 条，更新 ' + data.updated + ' 条，跳过 ' + data.skipped + ' 条无效' + blText + '（总数 ' + data.total + '，' + diffStr + '）';
+            }
+            showToast(msg, data.snapshotWarning ? 'warning' : 'success');
+            if (data.snapshotWarning) {
+                setTimeout(() => showToast('快照保存失败: ' + data.snapshotWarning, 'warning'), 2600);
+            }
+            // 重置导入区
+            dom.fileInput.value = '';
+            dom.pasteInput.value = '';
+            dom.importPreview.style.display = 'none';
+            dom.importBtn.textContent = '确认导入';
+            dom.importBtn.disabled = true;
+            state.parsedImportData = null;
+            state.page = 1;
+            loadList();
+        } else {
+            throw data;
+        }
+    }).catch(err => {
+        dom.importBtn.disabled = false;
+        dom.importBtn.textContent = '确认导入';
+        showToast('导入失败: ' + (err.message || '未知错误'), 'error');
+    });
+}
+
+// ====== 导入黑名单 ======
+// 条码/编码精确匹配；含非数字字符的规则视为名称，名称模糊（包含）匹配（忽略空格与零宽字符）
+function normalizeNameText(s) {
+    return String(s || '').trim().toLowerCase().replace(/[\s\u200b-\u200f\u2060\ufeff]+/g, '');
+}
+
+function getBlacklistMatcher() {
+    const exact = new Set();
+    const names = [];
+    state.blacklist.forEach(e => {
+        const k = String(e.key).trim();
+        if (!k) return;
+        exact.add(k);
+        if (/\D/.test(k)) {
+            const nk = normalizeNameText(k);
+            if (nk) names.push(nk);
+        }
+    });
+    return { exact: exact, names: names };
+}
+
+function isBlacklistHit(item, matcher) {
+    const b = String(item.barcode || '').trim();
+    const c = String(item.code || '').trim();
+    if ((b && matcher.exact.has(b)) || (c && matcher.exact.has(c))) return true;
+    const n = normalizeNameText(item.name);
+    return !!n && matcher.names.some(k => n.includes(k));
+}
+
+function loadBlacklist() {
+    apiFetch('/' + state.store + '/blacklist', { auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                state.blacklist = data.data || [];
+                renderBlacklist();
+            }
+        })
+        .catch(() => {
+            if (dom.blacklistBody) {
+                dom.blacklistBody.innerHTML = '<tr><td colspan="4" class="empty-tip">黑名单加载失败</td></tr>';
+            }
+        });
+}
+
+function renderBlacklist() {
+    const total = state.blacklist.length;
+    const maxPage = Math.max(1, Math.ceil(total / state.blPageSize));
+    if (state.blPage > maxPage) state.blPage = maxPage;
+    if (state.blPage < 1) state.blPage = 1;
+
+    if (dom.blacklistCount) {
+        dom.blacklistCount.textContent = total ? '（共 ' + total + ' 条）' : '';
+    }
+
+    if (dom.blacklistBody) {
+        if (!total) {
+            dom.blacklistBody.innerHTML = '<tr><td colspan="4" class="empty-tip">黑名单为空，导入时将正常更新所有商品</td></tr>';
+        } else {
+            const start = (state.blPage - 1) * state.blPageSize;
+            const pageItems = state.blacklist.slice(start, start + state.blPageSize);
+            let html = '';
+            pageItems.forEach(item => {
+                const key = escapeHtml(item.key);
+                const note = escapeHtml(item.note || '');
+                const addedAt = escapeHtml(item.addedAt || '-');
+                html += '<tr>' +
+                    '<td class="col-barcode">' + key + '</td>' +
+                    '<td>' + (note || '<span style="color:#bbb">-</span>') + '</td>' +
+                    '<td>' + addedAt + '</td>' +
+                    '<td class="col-actions"><button class="btn-warning btn-sm bl-remove-btn" data-key="' + key + '">移除</button></td>' +
+                    '</tr>';
+            });
+            dom.blacklistBody.innerHTML = html;
+
+            dom.blacklistBody.querySelectorAll('.bl-remove-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    removeBlacklist(this.getAttribute('data-key'));
+                });
+            });
+        }
+    }
+
+    if (dom.blPageInfo) dom.blPageInfo.textContent = state.blPage + '/' + maxPage;
+    if (dom.blPrevBtn) dom.blPrevBtn.disabled = state.blPage <= 1;
+    if (dom.blNextBtn) dom.blNextBtn.disabled = state.blPage >= maxPage;
+}
+
+function addBlacklist() {
+    const raw = (dom.blacklistInput.value || '').trim();
+    if (!raw) {
+        showToast('请输入要拉黑的条码、编码或名称', 'warning');
+        return;
+    }
+    const keys = raw.split(/[\r\n,，;；]+/).map(s => s.trim()).filter(Boolean);
+    if (!keys.length) {
+        showToast('请输入有效的条码、编码或名称', 'warning');
+        return;
+    }
+    const note = (dom.blacklistNote.value || '').trim();
+    dom.blacklistAddBtn.disabled = true;
+
+    apiFetch('/' + state.store + '/blacklist', {
+        method: 'POST',
+        body: { keys: keys, note: note },
+        auth: true
+    }).then(r => r.json()).then(data => {
+        dom.blacklistAddBtn.disabled = false;
+        if (data.success) {
+            let msg = '已加入 ' + data.added + ' 条';
+            if (data.duplicates && data.duplicates.length) {
+                msg += '，重复跳过 ' + data.duplicates.length + ' 条';
+            }
+            showToast(msg, 'success');
+            dom.blacklistInput.value = '';
+            dom.blacklistNote.value = '';
+            state.blacklist = data.data || [];
+            state.blPage = 1;
+            renderBlacklist();
+        } else {
+            showToast(data.message || '添加失败', 'error');
+        }
+    }).catch(err => {
+        dom.blacklistAddBtn.disabled = false;
+        showToast('添加失败: ' + (err.message || '未知错误'), 'error');
+    });
+}
+
+function removeBlacklist(key) {
+    if (!confirm('确定将「' + key + '」移出黑名单吗？\n移出后导入数据将正常新增/修改该商品。')) return;
+
+    apiFetch('/' + state.store + '/blacklist/' + encodeURIComponent(key), {
+        method: 'DELETE',
+        auth: true
+    }).then(r => r.json()).then(data => {
+        if (data.success) {
+            showToast('已移出黑名单', 'success');
+            state.blacklist = data.data || [];
+            renderBlacklist();
+        } else {
+            showToast(data.message || '移除失败', 'error');
+        }
+    }).catch(err => {
+        showToast('移除失败: ' + (err.message || '未知错误'), 'error');
+    });
+}
+
+// 商品列表中的快速拉黑（按编码，保护该商品全部条码）
+function quickAddBlacklist(code) {
+    if (!confirm('确定将编码「' + code + '」加入导入黑名单吗？\n加入后该商品（含其全部条码）在导入时不会被新增或修改。')) return;
+
+    apiFetch('/' + state.store + '/blacklist', {
+        method: 'POST',
+        body: { keys: [code], note: '商品列表快速拉黑' },
+        auth: true
+    }).then(r => r.json()).then(data => {
+        if (data.success) {
+            showToast('编码 ' + code + ' 已加入黑名单', 'success');
+            state.blacklist = data.data || [];
+            renderBlacklist();
+        } else {
+            showToast(data.message || '添加失败', 'error');
+        }
+    }).catch(err => {
+        showToast('添加失败: ' + (err.message || '未知错误'), 'error');
+    });
+}
+
+// ====== 公告管理（多公告系统） ======
+function fmtAnnTime(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+           ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function setAnnStatus(text) {
+    if (dom.annStatus) dom.annStatus.textContent = text || '';
+}
+
+function renderAnnList() {
+    if (!dom.annList) return;
+    const list = state.annList || [];
+    if (list.length === 0) {
+        dom.annList.innerHTML = '<div style="padding:20px 10px;text-align:center;color:#bbb;font-size:13px;">暂无公告，点击右上角「+ 新建」</div>';
+        return;
+    }
+    dom.annList.innerHTML = list.map((a, idx) => {
+        const isActive = state.annEditingId && state.annEditingId === a.id;
+        const title = a.title ? escapeHtml(a.title) : '<em style="color:#999;">（无标题）</em>';
+        const modeTag = a.mode === 'modal'
+            ? '<span style="font-size:11px;padding:1px 6px;border-radius:4px;background:#fff1f0;color:#cf1322;margin-right:4px;">弹窗</span>'
+            : '<span style="font-size:11px;padding:1px 6px;border-radius:4px;background:#e6f7ff;color:#0050b3;margin-right:4px;">横幅</span>';
+        const statusDot = a.enabled
+            ? '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#52c41a;margin-right:5px;"></span>'
+            : '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#bfbfbf;margin-right:5px;opacity:.5;"></span>';
+        const preview = (a.content || '').slice(0, 24);
+        return '<div class="ann-list-item" data-id="' + a.id + '" style="' +
+            'padding:10px 10px;border-radius:8px;cursor:pointer;border:1px solid ' +
+            (isActive ? '#1890ff;background:#e6f7ff;' : 'transparent;background:#fff;') +
+            'transition:all .15s;">' +
+            '<div style="display:flex;align-items:center;font-size:13px;font-weight:600;margin-bottom:4px;min-height:18px;">' +
+                statusDot + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + title + '</span>' +
+            '</div>' +
+            '<div style="margin-bottom:4px;">' + modeTag +
+                '<span style="font-size:11px;color:#999;">#' + (idx + 1) + '</span>' +
+            '</div>' +
+            (preview ? '<div style="font-size:12px;color:#888;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(preview) + '</div>' : '') +
+            (a.images && a.images.length ? '<div style="font-size:11px;color:#999;margin-top:2px;">📷 ' + a.images.length + ' 张图片</div>' : '') +
+        '</div>';
+    }).join('');
+    dom.annList.querySelectorAll('.ann-list-item').forEach(el => {
+        el.addEventListener('click', function () {
+            const id = this.dataset.id;
+            selectAnnouncement(id);
+        });
+        el.addEventListener('mouseenter', function () {
+            if (!this.classList.contains('active')) this.style.background = '#f0f7ff';
+        });
+        el.addEventListener('mouseleave', function () {
+            const id = this.dataset.id;
+            const isActive = state.annEditingId && state.annEditingId === id;
+            this.style.background = isActive ? '#e6f7ff' : '#fff';
+        });
+    });
+}
+
+function showEditPanel() {
+    if (dom.annEditEmpty) dom.annEditEmpty.style.display = 'none';
+    if (dom.annEditForm) dom.annEditForm.style.display = 'block';
+}
+
+function hideEditPanel() {
+    if (dom.annEditEmpty) dom.annEditEmpty.style.display = 'block';
+    if (dom.annEditForm) dom.annEditForm.style.display = 'none';
+    state.annEditingId = null;
+    state.annEditingDraft = null;
+    state.annImages = [];
+    renderAnnImages();
+    setAnnStatus('');
+}
+
+function draftToForm() {
+    const d = state.annEditingDraft;
+    if (!d) return;
+    if (dom.annEnabled) dom.annEnabled.checked = !!d.enabled;
+    if (dom.annMode) dom.annMode.value = d.mode === 'modal' ? 'modal' : 'banner';
+    if (dom.annTitle) dom.annTitle.value = d.title || '';
+    if (dom.annContent) dom.annContent.value = d.content || '';
+    state.annImages = Array.isArray(d.images) ? d.images.slice() : [];
+    renderAnnImages();
+}
+
+function formToDraft() {
+    if (!state.annEditingDraft) state.annEditingDraft = { mode: 'banner', title: '', content: '', images: [] };
+    const d = state.annEditingDraft;
+    if (dom.annEnabled) d.enabled = dom.annEnabled.checked;
+    if (dom.annMode) d.mode = dom.annMode.value === 'modal' ? 'modal' : 'banner';
+    if (dom.annTitle) d.title = dom.annTitle.value.trim();
+    if (dom.annContent) d.content = dom.annContent.value.trim();
+    d.images = (state.annImages || []).slice(0, 6);
+    return d;
+}
+
+// 手机端（窄屏）选择/新建公告后，把编辑面板滚动到可视区
+function scrollAnnEditorIntoView() {
+    if (window.innerWidth > 768) return;
+    const panel = document.getElementById('annEditPanel');
+    if (!panel) return;
+    setTimeout(function () {
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+}
+
+function selectAnnouncement(id) {
+    const a = (state.annList || []).find(x => x.id === id);
+    if (!a) return;
+    state.annEditingId = id;
+    state.annEditingDraft = {
+        id: a.id,
+        enabled: a.enabled,
+        mode: a.mode,
+        title: a.title || '',
+        content: a.content || '',
+        images: (a.images || []).slice(),
+        order: a.order,
+        createdAt: a.createdAt,
+        updatedAt: a.updatedAt
+    };
+    showEditPanel();
+    draftToForm();
+    const idx = (state.annList || []).findIndex(x => x.id === id);
+    const total = state.annList.length;
+    setAnnStatus(
+        '已选择公告 #' + (idx + 1) + '/' + total +
+        (a.updatedAt ? '，更新于 ' + fmtAnnTime(a.updatedAt) : '') +
+        (a.createdAt ? '，创建于 ' + fmtAnnTime(a.createdAt) : '')
+    );
+    if (dom.annMoveUpBtn) dom.annMoveUpBtn.disabled = idx <= 0;
+    if (dom.annMoveDownBtn) dom.annMoveDownBtn.disabled = idx >= total - 1;
+    renderAnnList();
+    scrollAnnEditorIntoView();
+}
+
+function createAnnouncement() {
+    state.annEditingId = null;
+    state.annEditingDraft = {
+        enabled: true,
+        mode: 'banner',
+        title: '',
+        content: '',
+        images: [],
+        order: Date.now()
+    };
+    showEditPanel();
+    draftToForm();
+    setAnnStatus('新建公告：填写内容后点击「保存公告」');
+    renderAnnList();
+    scrollAnnEditorIntoView();
+}
+
+function resetAnnouncementDraft() {
+    if (!state.annEditingDraft) return;
+    if (state.annEditingId) {
+        selectAnnouncement(state.annEditingId);
+        showToast('已重置为公告原始内容', 'info');
+    } else {
+        createAnnouncement();
+        showToast('已清空草稿', 'info');
+    }
+}
+
+async function loadAnnouncementAdmin() {
+    if (dom.annList) dom.annList.innerHTML = '<div style="padding:20px;text-align:center;color:#bbb;">加载中...</div>';
+    try {
+        const res = await apiFetch('/announcements', { auth: true });
+        const data = await res.json();
+        if (data.success && Array.isArray(data.data)) {
+            state.annList = data.data;
+            renderAnnList();
+            if (!state.annEditingId) {
+                hideEditPanel();
+                if (state.annList.length > 0) {
+                    // 选中第一条
+                    // selectAnnouncement(state.annList[0].id);
+                }
+            } else {
+                const stillExists = state.annList.some(x => x.id === state.annEditingId);
+                if (stillExists) selectAnnouncement(state.annEditingId);
+                else hideEditPanel();
+            }
+            const total = state.annList.length;
+            const enabled = state.annList.filter(x => x.enabled).length;
+            if (!state.annEditingId) {
+                setAnnStatus(total ? `共 ${total} 条公告（启用 ${enabled} 条）` : '');
+            }
+        } else {
+            if (dom.annList) dom.annList.innerHTML = '<div style="padding:20px;text-align:center;color:#f5222d;">公告加载失败</div>';
+        }
+    } catch (e) {
+        if (dom.annList) dom.annList.innerHTML = '<div style="padding:20px;text-align:center;color:#f5222d;">公告加载失败</div>';
+    }
+}
+
+async function saveAnnouncement() {
+    formToDraft();
+    const d = state.annEditingDraft;
+    if (!d) return;
+    const content = String(d.content || '').trim();
+    const images = (d.images || []).slice(0, 6);
+    const hasContent = !!content || images.length > 0;
+    if (d.enabled && !hasContent) {
+        showToast('启用状态必须填写内容或添加图片', 'warning');
+        return;
+    }
+    if (content.length > 2000) {
+        showToast('公告内容过长（最多 2000 字）', 'warning');
+        return;
+    }
+    setAnnStatus('保存中...');
+    const body = {
+        enabled: !!d.enabled,
+        mode: d.mode === 'modal' ? 'modal' : 'banner',
+        title: String(d.title || '').trim().slice(0, 40),
+        content: content,
+        images: images,
+        order: typeof d.order === 'number' ? d.order : Date.now()
+    };
+    try {
+        const isUpdate = !!state.annEditingId;
+        const path = isUpdate ? '/announcements/' + encodeURIComponent(state.annEditingId) : '/announcements';
+        const res = await apiFetch(path, {
+            method: isUpdate ? 'PUT' : 'POST',
+            auth: true,
+            body: body
+        });
+        const result = await res.json();
+        if (result.success) {
+            showToast(isUpdate ? '公告已保存' : '公告已创建', 'success');
+            await loadAnnouncementAdmin();
+            if (result.data && result.data.id) {
+                selectAnnouncement(result.data.id);
+            }
+        } else {
+            setAnnStatus('');
+            showToast(result.message || '保存失败', 'error');
+        }
+    } catch (err) {
+        setAnnStatus('');
+        showToast('保存失败: ' + (err.message || '未知错误'), 'error');
+    }
+}
+
+async function deleteAnnouncement() {
+    if (!state.annEditingId) {
+        showToast('请先选择要删除的公告', 'warning');
+        return;
+    }
+    if (!confirm('确认删除这条公告吗？删除后不可恢复。')) return;
+    setAnnStatus('删除中...');
+    try {
+        const res = await apiFetch('/announcements/' + encodeURIComponent(state.annEditingId), {
+            method: 'DELETE',
+            auth: true
+        });
+        const result = await res.json();
+        if (result.success) {
+            showToast('公告已删除', 'success');
+            hideEditPanel();
+            await loadAnnouncementAdmin();
+        } else {
+            setAnnStatus('');
+            showToast(result.message || '删除失败', 'error');
+        }
+    } catch (err) {
+        setAnnStatus('');
+        showToast('删除失败: ' + (err.message || '未知错误'), 'error');
+    }
+}
+
+async function moveAnnouncement(delta) {
+    if (!state.annEditingId) return;
+    const list = state.annList || [];
+    const idx = list.findIndex(x => x.id === state.annEditingId);
+    const target = idx + delta;
+    if (target < 0 || target >= list.length) return;
+    const orders = {};
+    // 先把当前 order 重新整理为连续数字，避免边界值问题
+    const normalized = list.slice().map((a, i) => ({ id: a.id, base: i }));
+    // 交换
+    const tmp = normalized[idx]; normalized[idx] = normalized[target]; normalized[target] = tmp;
+    normalized.forEach((n, i) => { orders[n.id] = (i + 1) * 1000; });
+    setAnnStatus('更新排序中...');
+    try {
+        const res = await apiFetch('/announcements/reorder', {
+            method: 'POST',
+            auth: true,
+            body: { orders }
+        });
+        const result = await res.json();
+        if (result.success) {
+            showToast(delta < 0 ? '已上移' : '已下移', 'success');
+            const savedId = state.annEditingId;
+            await loadAnnouncementAdmin();
+            if (savedId) selectAnnouncement(savedId);
+        } else {
+            setAnnStatus('');
+            showToast(result.message || '排序更新失败', 'error');
+        }
+    } catch (err) {
+        setAnnStatus('');
+        showToast('排序更新失败: ' + (err.message || '未知错误'), 'error');
+    }
+}
+
+// 渲染公告图片缩略图列表
+function renderAnnImages() {
+    if (!dom.annImgList) return;
+    const imgs = state.annImages || [];
+    if (imgs.length === 0) {
+        dom.annImgList.innerHTML = '<span class="ann-img-empty">暂无图片（纯文字公告）</span>';
+        return;
+    }
+    dom.annImgList.innerHTML = imgs.map((u, i) =>
+        '<div class="ann-img-item">' +
+            '<img src="' + escapeHtml(u) + '" alt="公告图片' + (i + 1) + '" title="点击查看大图" data-idx="' + i + '">' +
+            '<button type="button" class="ann-img-remove" data-idx="' + i + '" title="移除图片">×</button>' +
+        '</div>'
+    ).join('');
+    dom.annImgList.querySelectorAll('.ann-img-item img').forEach(img => {
+        img.addEventListener('click', function() {
+            window.open(this.src, '_blank');
+        });
+    });
+    dom.annImgList.querySelectorAll('.ann-img-remove').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const idx = parseInt(this.dataset.idx, 10);
+            state.annImages.splice(idx, 1);
+            renderAnnImages();
+        });
+    });
+}
+
+// 本地选择图片 → 转 dataURL → 上传
+function uploadAnnImage(file) {
+    if (!file) return;
+    if (!state.annEditingId && !state.annEditingDraft) {
+        showToast('请先新建或选择公告', 'warning');
+        return;
+    }
+    if (state.annImages.length >= 6) {
+        showToast('最多添加 6 张图片', 'warning');
+        return;
+    }
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+        showToast('仅支持 png/jpg/gif/webp 图片', 'warning');
+        return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        showToast('图片不能超过 5MB', 'warning');
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = function() {
+        const dataUrl = reader.result;
+        setAnnStatus('图片上传中...');
+        apiFetch('/announcement/upload', {
+            method: 'POST',
+            auth: true,
+            body: { image: dataUrl }
+        }).then(r => r.json()).then(data => {
+            if (data.success && data.url) {
+                state.annImages.push(data.url);
+                renderAnnImages();
+                setAnnStatus('图片已上传，保存公告后对用户生效');
+                showToast('图片上传成功', 'success');
+            } else {
+                setAnnStatus('');
+                showToast(data.message || '图片上传失败', 'error');
+            }
+        }).catch(err => {
+            setAnnStatus('');
+            showToast('图片上传失败: ' + (err.message || '未知错误'), 'error');
+        });
+    };
+    reader.onerror = function() {
+        showToast('图片读取失败', 'error');
+    };
+    reader.readAsDataURL(file);
+}
+
+// 通过 URL 添加图片
+function addAnnImageUrl() {
+    if (!dom.annImgUrl) return;
+    if (!state.annEditingId && !state.annEditingDraft) {
+        showToast('请先新建或选择公告', 'warning');
+        return;
+    }
+    const url = dom.annImgUrl.value.trim();
+    if (!url) return;
+    if (state.annImages.length >= 6) {
+        showToast('最多添加 6 张图片', 'warning');
+        return;
+    }
+    if (!/^https?:\/\/[^\s"'<>]+$/i.test(url)) {
+        showToast('请输入有效的 http/https 图片链接', 'warning');
+        return;
+    }
+    if (state.annImages.indexOf(url) >= 0) {
+        showToast('该图片已添加', 'warning');
+        return;
+    }
+    state.annImages.push(url);
+    dom.annImgUrl.value = '';
+    renderAnnImages();
+}
+
+// ====== 工具函数 ======
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function formatTimestamp(date) {
+    const pad = n => String(n).padStart(2, '0');
+    return date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate()) + '-' +
+           pad(date.getHours()) + pad(date.getMinutes()) + pad(date.getSeconds());
+}
+
+function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+// ====== 快照管理 ======
+function loadSnapshots() {
+    dom.snapListBody.innerHTML = '<tr><td colspan="4" class="empty-tip">加载中...</td></tr>';
+    apiFetch('/' + state.store + '/snapshots', { auth: true }).then(r => r.json()).then(data => {
+        if (!data.success) throw data;
+        if (!data.data || data.data.length === 0) {
+            dom.snapListBody.innerHTML = '<tr><td colspan="4" class="empty-tip">暂无快照</td></tr>';
+            return;
+        }
+        dom.snapListBody.innerHTML = data.data.map(s => {
+            return '<tr>' +
+                '<td>' + escapeHtml(s.time) + '<br><span class="snap-file-name">' + escapeHtml(s.file) + '</span></td>' +
+                '<td>' + s.count + '</td>' +
+                '<td>' + formatFileSize(s.size) + '</td>' +
+                '<td class="col-actions">' +
+                    '<button class="btn-primary btn-sm" data-action="diff" data-file="' + escapeHtml(s.file) + '">对比</button> ' +
+                    '<button class="btn-warning btn-sm" data-action="restore" data-file="' + escapeHtml(s.file) + '">恢复</button>' +
+                '</td>' +
+                '</tr>';
+        }).join('');
+        dom.snapListBody.querySelectorAll('button[data-action]').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const action = this.dataset.action;
+                const file = this.dataset.file;
+                if (action === 'diff') showSnapshotDiff(file);
+                else if (action === 'restore') restoreSnapshot(file);
+            });
+        });
+    }).catch(err => {
+        dom.snapListBody.innerHTML = '<tr><td colspan="4" class="empty-tip">加载失败</td></tr>';
+        showToast('加载快照列表失败: ' + (err.message || '未知错误'), 'error');
+    });
+}
+
+function showSnapshotDiff(file) {
+    dom.snapDiffSection.style.display = 'block';
+    dom.snapDiffTitle.textContent = '(' + file + ')';
+    dom.snapDiffSummary.textContent = '对比中...';
+    dom.diffTableHead.innerHTML = '';
+    dom.diffTableBody.innerHTML = '<tr><td class="empty-tip">加载中...</td></tr>';
+    dom.diffAddedCount.textContent = '0';
+    dom.diffRemovedCount.textContent = '0';
+    dom.diffChangedCount.textContent = '0';
+
+    apiFetch('/' + state.store + '/snapshots/' + encodeURIComponent(file) + '/diff', { auth: true })
+        .then(r => r.json()).then(data => {
+            if (!data.success) throw data;
+            state.currentDiff = data;
+            dom.diffAddedCount.textContent = data.addedTotal;
+            dom.diffRemovedCount.textContent = data.removedTotal;
+            dom.diffChangedCount.textContent = data.changedTotal;
+            const summary = '快照 ' + data.snapshotCount + ' 条 → 当前 ' + data.currentCount + ' 条 | ' +
+                '新增 ' + data.addedTotal + '，删除 ' + data.removedTotal + '，修改 ' + data.changedTotal +
+                (data.addedTotal > 200 || data.removedTotal > 200 || data.changedTotal > 200 ? '（仅显示前 200 条）' : '');
+            dom.snapDiffSummary.textContent = summary;
+            renderDiffTab();
+        }).catch(err => {
+            dom.snapDiffSummary.textContent = '对比失败';
+            dom.diffTableBody.innerHTML = '<tr><td class="empty-tip">对比失败: ' + escapeHtml(err.message || '未知错误') + '</td></tr>';
+        });
+}
+
+function renderDiffTab() {
+    if (!state.currentDiff) return;
+    const tab = state.currentDiffTab;
+    const diff = state.currentDiff;
+    let head = '';
+    let body = '';
+
+    if (tab === 'added') {
+        head = '<tr><th>条码</th><th>编码</th><th>名称</th></tr>';
+        if (diff.added.length === 0) {
+            body = '<tr><td class="empty-tip">无新增</td></tr>';
+        } else {
+            body = diff.added.map(item => {
+                return '<tr><td class="col-barcode">' + escapeHtml(item.barcode) + '</td>' +
+                    '<td class="col-code">' + escapeHtml(item.code) + '</td>' +
+                    '<td class="col-name">' + escapeHtml(item.name) + '</td></tr>';
+            }).join('');
+        }
+    } else if (tab === 'removed') {
+        head = '<tr><th>条码</th><th>编码</th><th>名称</th></tr>';
+        if (diff.removed.length === 0) {
+            body = '<tr><td class="empty-tip">无删除</td></tr>';
+        } else {
+            body = diff.removed.map(item => {
+                return '<tr><td class="col-barcode">' + escapeHtml(item.barcode) + '</td>' +
+                    '<td class="col-code">' + escapeHtml(item.code) + '</td>' +
+                    '<td class="col-name">' + escapeHtml(item.name) + '</td></tr>';
+            }).join('');
+        }
+    } else if (tab === 'changed') {
+        head = '<tr><th>条码</th><th>字段</th><th>快照值</th><th>当前值</th></tr>';
+        if (diff.changed.length === 0) {
+            body = '<tr><td class="empty-tip">无修改</td></tr>';
+        } else {
+            body = diff.changed.map(c => {
+                const rows = [];
+                if (c.before.code !== c.after.code) {
+                    rows.push('<tr><td class="col-barcode" rowspan="' + changedFieldCount(c) + '">' + escapeHtml(c.barcode) + '</td>' +
+                        '<td>编码</td><td class="diff-row-before diff-changed-cell">' + escapeHtml(c.before.code) + '</td>' +
+                        '<td class="diff-row-after diff-changed-cell">' + escapeHtml(c.after.code) + '</td></tr>');
+                }
+                if (c.before.name !== c.after.name) {
+                    rows.push('<tr><td>名称</td><td class="diff-row-before diff-changed-cell">' + escapeHtml(c.before.name) + '</td>' +
+                        '<td class="diff-row-after diff-changed-cell">' + escapeHtml(c.after.name) + '</td></tr>');
+                }
+                if (c.before.barcode !== c.after.barcode) {
+                    rows.push('<tr><td>条码</td><td class="diff-row-before diff-changed-cell">' + escapeHtml(c.before.barcode) + '</td>' +
+                        '<td class="diff-row-after diff-changed-cell">' + escapeHtml(c.after.barcode) + '</td></tr>');
+                }
+                return rows.join('');
+            }).join('');
+        }
+    }
+    dom.diffTableHead.innerHTML = head;
+    dom.diffTableBody.innerHTML = body;
+}
+
+function changedFieldCount(c) {
+    let n = 0;
+    if (c.before.code !== c.after.code) n++;
+    if (c.before.name !== c.after.name) n++;
+    if (c.before.barcode !== c.after.barcode) n++;
+    return n || 1;
+}
+
+function restoreSnapshot(file) {
+    if (!confirm('确定要从快照恢复吗？\n\n快照: ' + file + '\n\n恢复前会自动保存当前数据为新快照，可随时再恢复回来。')) {
+        return;
+    }
+    apiFetch('/' + state.store + '/snapshots/' + encodeURIComponent(file) + '/restore', {
+        method: 'POST',
+        auth: true
+    }).then(r => r.json()).then(data => {
+        if (!data.success) throw data;
+        let msg = '已从快照恢复，当前 ' + data.count + ' 条商品';
+        if (data.savedSnapshot) {
+            msg += '\n恢复前的数据已保存为快照: ' + data.savedSnapshot;
+        }
+        showToast(msg, 'success');
+        loadCount();
+        loadList();
+        loadSnapshots();
+    }).catch(err => {
+        showToast('恢复失败: ' + (err.message || '未知错误'), 'error');
+    });
+}

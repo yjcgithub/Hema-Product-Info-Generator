@@ -1,0 +1,350 @@
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据管理 - 条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <!-- 缓存版本控制 -->
+    <script>
+        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="data-management.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+    <!-- SheetJS 用于解析 Excel/CSV 文件 -->
+    <script src="libs/xlsx.full.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <a href="https://tm.yjmc.xyz" class="back-link">← 返回主页</a>
+        <h1>数据管理</h1>
+        <div id="versionInfo" class="version-info" style="font-size:11px;color:#999;margin-bottom:8px;"></div>
+
+        <!-- 数据集切换 -->
+        <div class="section">
+                <h3>数据集</h3>
+                <div class="info-row">
+                    <label>选择数据集:</label>
+                    <select id="storeSelect">
+                        <option value="products">普通商品 (/api/products)</option>
+                        <option value="products-s">散称商品 (/api/products-s)</option>
+                    </select>
+                </div>
+                <div class="info-row">
+                    <label>当前数量:</label>
+                    <span id="totalCount">-</span>
+                    <span id="loginStatus" style="margin-left:auto;font-size:13px;color:#52c41a;display:none;">
+                        <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#52c41a;margin-right:5px;vertical-align:middle;"></span>
+                        已登录
+                        <span id="loginCountdown" style="color:#999;margin-left:8px;"></span>
+                    </span>
+                    <a id="apiDebugLink" href="api-debug.html" target="_blank" style="margin-left:10px;font-size:13px;color:#1890ff;text-decoration:none;display:none;">API调试 →</a>
+                    <button class="btn-danger" id="logoutBtn" style="margin-left:10px;display:none">登出</button>
+                </div>
+            </div>
+
+        <!-- 口令登录 -->
+        <div class="section" id="authSection">
+            <h3>管理员登录</h3>
+            <div class="info-row">
+                <label>管理口令:</label>
+                <input type="password" id="passwordInput" placeholder="输入管理口令" autocomplete="off">
+            </div>
+            <div class="info-row remember-row">
+                <label class="remember-label">
+                    <input type="checkbox" id="rememberLogin"> 保持登录（关闭浏览器后仍保留）
+                </label>
+            </div>
+            <div class="btn-group">
+                <button class="btn-primary" id="loginBtn">登录</button>
+            </div>
+            <div class="auth-msg" id="authMsg"></div>
+        </div>
+
+        <!-- 管理面板（登录后显示） -->
+        <div id="managePanel" style="display:none">
+            <!-- 浏览器自动填充陷阱字段（吸收密码管理器误填充） -->
+            <input type="text" name="prevent-user" style="display:none" autocomplete="off" tabindex="-1" aria-hidden="true">
+            <input type="password" name="prevent-pass" style="display:none" autocomplete="new-password" tabindex="-1" aria-hidden="true">
+
+            <!-- 商品列表 -->
+            <div class="section">
+                <h3>商品列表</h3>
+                <div class="info-row">
+                    <label>搜索:</label>
+                    <input type="text" id="searchInput" placeholder="按条码/编码/名称搜索">
+                    <button class="btn-primary" id="searchBtn">搜索</button>
+                    <button class="btn-primary" id="sortBtn">倒序</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>条码</th>
+                                <th>编码</th>
+                                <th>名称</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="listBody">
+                            <tr><td colspan="4" class="empty-tip">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination">
+                    <button class="btn-primary btn-sm" id="prevBtn">上一页</button>
+                    <span class="page-info" id="pageInfo">1/1</span>
+                    <button class="btn-primary btn-sm" id="nextBtn">下一页</button>
+                </div>
+            </div>
+
+            <!-- 新增商品 -->
+            <div class="section">
+                <h3>新增商品</h3>
+                <div class="info-row">
+                    <label>条码:</label>
+                    <input type="text" id="addBarcode" placeholder="商品条码（唯一）">
+                </div>
+                <div class="info-row">
+                    <label>编码:</label>
+                    <input type="text" id="addCode" placeholder="商品编码">
+                </div>
+                <div class="info-row">
+                    <label>名称:</label>
+                    <input type="text" id="addName" placeholder="商品名称">
+                </div>
+                <div class="btn-group">
+                    <button class="btn-success" id="addBtn">新增</button>
+                </div>
+            </div>
+
+            <!-- 导入数据 -->
+            <div class="section">
+                <h3>导入数据</h3>
+                <div class="info-row">
+                    <label>导入模式:</label>
+                    <div class="radio-group">
+                        <label><input type="radio" name="importMode" value="incremental" checked> 增量更新（合并）</label>
+                        <label><input type="radio" name="importMode" value="full"> 全量替换（覆盖）</label>
+                    </div>
+                </div>
+                <div class="info-row">
+                    <label>选择文件:</label>
+                    <input type="file" id="fileInput" accept=".json,.xlsx,.xls,.csv">
+                </div>
+                <div class="info-row">
+                    <label>或粘贴文本:</label>
+                    <textarea id="pasteInput" placeholder="支持粘贴 JSON 数组或 CSV 文本&#10;JSON: [{&quot;barcode&quot;:&quot;123&quot;,&quot;code&quot;:&quot;C001&quot;,&quot;name&quot;:&quot;商品&quot;}]&#10;CSV: barcode,name,code（首行表头自动跳过）"></textarea>
+                </div>
+                <div class="btn-group">
+                    <button class="btn-primary" id="previewBtn">预览解析</button>
+                    <button class="btn-success" id="importBtn" disabled>确认导入</button>
+                </div>
+                <div class="import-preview" id="importPreview" style="display:none"></div>
+            </div>
+
+            <!-- 导入黑名单 -->
+            <div class="section">
+                <h3>导入黑名单 <span class="hint">条码/编码精确匹配、名称模糊匹配（忽略空格/不可见字符），命中则导入时不新增、不修改（仅增量合并生效，全量替换忽略黑名单）</span></h3>
+                <div class="info-row">
+                    <label>条码/编码/名称:</label>
+                    <textarea id="blacklistInput" placeholder="输入商品条码、编码或名称，多个用换行或逗号分隔（关键词可含空格）&#10;命中编码时，该商品的全部条码都受保护；名称支持模糊匹配（包含该文本即命中）"></textarea>
+                </div>
+                <div class="info-row">
+                    <label>备注:</label>
+                    <input type="text" id="blacklistNote" placeholder="备注（可选，如：手动修正名称）">
+                </div>
+                <div class="btn-group">
+                    <button class="btn-danger" id="blacklistAddBtn">加入黑名单</button>
+                </div>
+                <div class="bl-detail" id="blacklistDetail">
+                    <div class="bl-detail-header" id="blacklistToggle">
+                        <span>黑名单明细 <span class="hint" id="blacklistCount"></span></span>
+                        <span class="toggle-icon">▶</span>
+                    </div>
+                    <div class="bl-detail-body">
+                        <div class="data-table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>条码/编码/名称</th>
+                                        <th>备注</th>
+                                        <th>加入时间</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="blacklistBody">
+                                    <tr><td colspan="4" class="empty-tip">加载中...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="pagination">
+                            <button class="btn-primary btn-sm" id="blPrevBtn">上一页</button>
+                            <span class="page-info" id="blPageInfo">1/1</span>
+                            <button class="btn-primary btn-sm" id="blNextBtn">下一页</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 公告管理 -->
+            <div class="section">
+                <h3>公告管理 <span class="hint">支持同时管理多条公告，按顺序展示；横幅为顶部提示，弹窗为打开页面时强提醒</span></h3>
+                <div id="announcementContainer" style="display:flex;gap:16px;align-items:flex-start;">
+                    <div id="annListPanel" style="width:260px;flex-shrink:0;border:1px solid #e8e8e8;border-radius:10px;padding:12px;background:#fafafa;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                            <strong style="font-size:14px;">公告列表</strong>
+                            <button type="button" class="btn-primary btn-sm" id="annNewBtn">+ 新建</button>
+                        </div>
+                        <div id="annList" style="max-height:480px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div>
+                        <div class="hint" style="margin-top:8px;font-size:12px;">点击公告可编辑；拖动/上下移可调整顺序</div>
+                    </div>
+                    <div id="annEditPanel" style="flex:1;min-width:0;border:1px solid #e8e8e8;border-radius:10px;padding:16px;background:#fff;">
+                        <div id="annEditEmpty" style="padding:40px 0;text-align:center;color:#999;">
+                            请从左侧选择公告进行编辑，或点击「+ 新建」创建新公告
+                        </div>
+                        <div id="annEditForm" style="display:none;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                                <strong style="font-size:15px;">编辑公告</strong>
+                                <div style="display:flex;gap:6px;align-items:center;">
+                                    <label style="display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer;">
+                                        <input type="checkbox" id="annEnabled"> 启用（对外展示）
+                                    </label>
+                                    <button type="button" class="btn-sm" id="annMoveUpBtn" title="上移">↑</button>
+                                    <button type="button" class="btn-sm" id="annMoveDownBtn" title="下移">↓</button>
+                                    <button type="button" class="btn-danger btn-sm" id="annDeleteBtn">删除</button>
+                                </div>
+                            </div>
+                            <div class="info-row">
+                                <label>展示方式:</label>
+                                <select id="annMode">
+                                    <option value="banner">顶部横幅（温和提示）</option>
+                                    <option value="modal">弹窗提醒（强提醒）</option>
+                                </select>
+                            </div>
+                            <div class="info-row">
+                                <label>标题:</label>
+                                <input type="text" id="annTitle" placeholder="公告标题（可选）" maxlength="40">
+                            </div>
+                            <div class="info-row">
+                                <label>公告内容:</label>
+                                <textarea id="annContent" placeholder="输入公告内容，支持换行（可只发图片）" style="min-height:100px;"></textarea>
+                            </div>
+                            <div class="info-row">
+                                <label>公告图片:</label>
+                                <div style="flex:1;min-width:0;">
+                                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                                        <button type="button" class="btn-primary btn-sm" id="annImgUploadBtn">上传图片</button>
+                                        <input type="file" id="annImgFile" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none;">
+                                        <input type="text" id="annImgUrl" placeholder="或粘贴图片链接（http/https）" style="flex:1;min-width:200px;">
+                                        <button type="button" class="btn-primary btn-sm" id="annImgUrlBtn">添加链接</button>
+                                    </div>
+                                    <div id="annImgList" class="ann-img-list"></div>
+                                    <span class="hint">最多 6 张，单张不超过 5MB；支持 png/jpg/gif/webp，点击缩略图可查看大图</span>
+                                </div>
+                            </div>
+                            <div class="info-row">
+                                <span id="annStatus" class="hint"></span>
+                            </div>
+                            <div class="btn-group" style="justify-content:flex-end;">
+                                <button type="button" class="btn-default" id="annResetBtn">重置</button>
+                                <button type="button" class="btn-primary" id="annSaveBtn">保存公告</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 导出 -->
+            <div class="section">
+                <h3>导出数据</h3>
+                <div class="btn-group">
+                    <button class="btn-warning" id="exportBtn">导出为 JSON 文件</button>
+                    <button class="btn-success" id="exportExcelBtn">导出为 Excel 文件</button>
+                </div>
+            </div>
+
+            <!-- 使用量统计 -->
+            <div class="section">
+                <h3>使用量统计</h3>
+                <div class="info-row">
+                    <a href="stats.html" style="color:var(--primary-color);text-decoration:none;font-size:14px;">查看完整统计报表 →</a>
+                </div>
+            </div>
+
+            <!-- 快照管理 -->
+            <div class="section">
+                <h3>快照管理</h3>
+                <div class="info-row">
+                    <span class="hint">每次写操作前自动保存快照，最多保留 20 条</span>
+                    <button class="btn-primary btn-sm" id="snapRefreshBtn" style="margin-left:auto">刷新</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>商品数</th>
+                                <th>大小</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="snapListBody">
+                            <tr><td colspan="4" class="empty-tip">点击刷新加载快照列表</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 快照差异对比结果 -->
+            <div class="section" id="snapDiffSection" style="display:none">
+                <h3>快照差异对比 <span id="snapDiffTitle" class="hint"></span></h3>
+                <div class="info-row">
+                    <span id="snapDiffSummary"></span>
+                    <button class="btn-primary btn-sm" id="snapDiffCloseBtn" style="margin-left:auto">关闭</button>
+                </div>
+                <div class="diff-tabs">
+                    <button class="diff-tab active" data-tab="added">新增 (<span id="diffAddedCount">0</span>)</button>
+                    <button class="diff-tab" data-tab="removed">删除 (<span id="diffRemovedCount">0</span>)</button>
+                    <button class="diff-tab" data-tab="changed">修改 (<span id="diffChangedCount">0</span>)</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table" id="diffTable">
+                        <thead id="diffTableHead"></thead>
+                        <tbody id="diffTableBody">
+                            <tr><td class="empty-tip">选择上方标签查看差异</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 登录弹窗 -->
+    <div id="loginModal" class="modal-overlay">
+        <div class="modal">
+            <h3>管理员登录</h3>
+            <div class="modal-body">
+                <div class="form-row">
+                    <label>管理口令:</label>
+                    <input type="password" id="loginModalPassword" placeholder="输入管理口令" autocomplete="off">
+                </div>
+                <div class="form-row remember-row">
+                    <label class="remember-label">
+                        <input type="checkbox" id="loginModalRemember"> 保持登录（关闭浏览器后仍保留）
+                    </label>
+                </div>
+                <div class="login-modal-msg" id="loginModalMsg"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="loginModalCancel">返回</button>
+                <button class="btn btn-primary" id="loginModalConfirm">登录</button>
+            </div>
+        </div>
+    </div>
+
+    <script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+    <script>document.write('<script src="data-management.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+</body>
+</html>

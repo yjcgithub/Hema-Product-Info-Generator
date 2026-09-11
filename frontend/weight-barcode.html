@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>带重量条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <!-- 缓存版本控制 -->
+    <script>
+        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="style.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+    <script src="libs/JsBarcode.all.min.js"></script>
+    <script src="libs/qrcode.js"></script>
+    <script src="libs/zxing.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>带重量条码生成器</h1>
+            <p>7位商品条码 + 5位重量 + 校验码</p>
+            <div id="versionInfo" class="version-info" style="font-size:11px;color:rgba(255,255,255,0.7);margin-top:4px;margin-bottom: 10px;"></div>
+            <div class="nav-buttons">
+                <a href="tm.html" target="_self" class="btn-update" style="text-decoration:none;">返回主页</a>
+                <a href="time-barcode.html" target="_self" class="btn-update" style="text-decoration:none;">时间条码</a>
+            </div>
+        </div>
+
+        <div class="content">
+            <!-- 浏览器自动填充陷阱字段（吸收密码管理器误填充） -->
+            <input type="text" name="prevent-user" style="display:none" autocomplete="off" tabindex="-1" aria-hidden="true">
+            <input type="password" name="prevent-pass" style="display:none" autocomplete="new-password" tabindex="-1" aria-hidden="true">
+
+            <div class="input-group product-search-group">
+                <input type="text" id="productNameInput" placeholder="搜索商品名称..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-bwignore="true" data-form-type="other">
+                <button type="button" id="productClearBtn" class="btn-input-clear hidden" title="清空">清空内容</button>
+                <div id="productDropdown" class="product-dropdown"></div>
+            </div>
+
+            <div class="input-group">
+                <label style="font-size: 14px; color: #666; display: block; margin-bottom: 6px;">商品条码（7位）</label>
+                <div class="input-row">
+                    <div style="position: relative; flex:1;">
+                        <input type="text" id="productBarcodeInput" placeholder="输入7位商品条码...（输入枪上的条码）" maxlength="7" autocomplete="off" inputmode="numeric">
+                        <button type="button" id="productBarcodeClearBtn" class="btn-input-clear hidden" title="清空">清空内容</button>
+                        <div id="barcodeDropdown" class="product-dropdown"></div>
+                    </div>
+                    <button type="button" id="scanBtn" class="btn-scan-btn" title="扫码输入">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                            <circle cx="12" cy="13" r="4"></circle>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label style="font-size: 14px; color: #666; display: block; margin-bottom: 6px;">重量（千克）</label>
+                <input type="text" id="weightInput" placeholder="输入重量，如 0.23kg" autocomplete="off" inputmode="decimal">
+            </div>
+
+            <div class="btn-generate-row">
+                <button class="btn-generate" id="generateBtn">生成</button>
+                <label class="qrcode-check" for="codeFormatCheck" title="勾选后生成二维码">
+                    <input type="checkbox" id="codeFormatCheck">
+                    <span>二维码</span>
+                </label>
+            </div>
+
+            <div class="barcode-area">
+                <svg id="barcodeSvg"></svg>
+                <div id="qrcodeArea"></div>
+                <div id="barcodeCaption" class="barcode-caption"></div>
+                <div id="barcodeInfo" class="product-info">
+                    <div class="product-item">
+                        <span class="product-label">商品名称：</span>
+                        <span class="product-value product-name" id="infoProductName">-</span>
+                    </div>
+                    <div class="product-item">
+                        <span class="product-label">商品条码：</span>
+                        <span class="product-value product-code" id="infoProductBarcode">-</span>
+                    </div>
+                    <div class="product-item">
+                        <span class="product-label">重量：</span>
+                        <span class="product-value product-barcode" id="infoWeight">-</span>
+                    </div>
+                    <div class="product-item">
+                        <span class="product-label">校验码：</span>
+                        <span class="product-value" id="infoCheckDigit">-</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="history-section">
+                <div class="history-header">
+                    <span class="history-title">生成历史（保存最近20条）</span>
+                    <button class="btn-clear" id="clearBtn">清空全部</button>
+                </div>
+                <ul class="history-list" id="historyList">
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="page-footer">© 2026 盒马商品条码生成器Plus V4.0 - 个人使用，请勿外传</div>
+
+    <!-- 扫码弹窗 -->
+    <div class="scan-modal" id="scanModal">
+        <div class="scan-modal-content">
+            <div class="scan-modal-header">
+                <span>扫描条码</span>
+                <button class="scan-close-btn" id="scanCloseBtn">×</button>
+            </div>
+            <div class="scan-video-wrap">
+                <video id="scanVideo" playsinline autoplay muted></video>
+                <div class="scan-frame">
+                    <div class="scan-line"></div>
+                </div>
+            </div>
+            <div class="scan-toolbar">
+                <button class="scan-tool-btn" id="scanZoomBtn" style="display:none;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        <line x1="11" y1="8" x2="11" y2="14"></line>
+                        <line x1="8" y1="11" x2="14" y2="11"></line>
+                    </svg>
+                    <span>放大</span>
+                </button>
+                <button class="scan-tool-btn" id="scanTorchBtn" style="display:none;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18h6"></path>
+                        <path d="M10 22h4"></path>
+                        <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+                    </svg>
+                    <span>手电筒</span>
+                </button>
+                <button class="scan-tool-btn" id="scanCaptureBtn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                        <circle cx="12" cy="13" r="4"></circle>
+                    </svg>
+                    <span>手动识别</span>
+                </button>
+                <button class="scan-tool-btn" id="scanEngineBtn" style="display:none;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                    </svg>
+                    <span>切换引擎</span>
+                </button>
+            </div>
+            <div class="scan-status" id="scanStatus">正在初始化摄像头...</div>
+        </div>
+    </div>
+
+    <script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+    <script>document.write('<script src="scanner.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+    <script>document.write('<script src="weight-barcode.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+</body>
+</html>

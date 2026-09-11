@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>折扣码生成 - 条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <!-- 缓存版本控制 -->
+    <script>
+        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="style.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+    <script src="libs/JsBarcode.all.min.js"></script>
+    <script src="libs/qrcode.js"></script>
+</head>
+<body>
+
+<div class="container" id="appContainer" style="display:none;">
+    <div class="header">
+        <h1>折扣码生成 <span id="adminBadge" style="font-size:11px;font-weight:normal;background:rgba(255,255,255,0.2);padding:2px 8px;border-radius:10px;margin-left:6px;vertical-align:middle;">仅管理员</span></h1>
+        <p>Z码（折扣条码）在线生成 · 主界面扫码/输入查询不受限</p>
+        <div id="versionInfo" class="version-info" style="font-size:11px;color:rgba(255,255,255,0.7);margin-top:6px;margin-bottom:8px;"></div>
+        <div class="nav-buttons">
+            <a href="stats.html" target="_self" class="btn-update" style="text-decoration:none;">返回统计</a>
+            <a href="tm.html" target="_self" class="btn-update" style="text-decoration:none;">返回主页</a>
+            <a href="javascript:void(0)" id="logoutBtn" class="btn-update" style="text-decoration:none;">退出登录</a>
+        </div>
+    </div>
+
+    <div class="content">
+        <!-- 浏览器自动填充陷阱字段（吸收密码管理器误填充） -->
+        <input type="text" name="prevent-user" style="display:none" autocomplete="off" tabindex="-1" aria-hidden="true">
+        <input type="password" name="prevent-pass" style="display:none" autocomplete="new-password" tabindex="-1" aria-hidden="true">
+
+        <!-- 格式切换栏 -->
+        <div class="zcode-format-info">
+            <span class="zcode-format-badge format-short" id="formatBadge">格式三（2位折扣+7位条码）</span>
+            <button class="zcode-format-toggle" id="formatToggle" type="button">切换格式</button>
+        </div>
+
+        <!-- 字段表单（JS 渲染） -->
+        <div id="fieldsWrap"></div>
+
+        <!-- 生成结果预览 -->
+        <div class="zcode-preview" style="margin:0;">
+            <div class="zcode-preview-label">生成结果预览</div>
+            <div class="zcode-preview-code" id="previewCode"></div>
+        </div>
+
+        <div class="btn-generate-row">
+            <button class="btn-generate" id="generateBtn">生成</button>
+            <label class="qrcode-check" for="codeFormatCheck" title="勾选后生成二维码">
+                <input type="checkbox" id="codeFormatCheck">
+                <span>二维码</span>
+            </label>
+        </div>
+
+        <!-- 条码显示 -->
+        <div class="barcode-area">
+            <svg id="barcodeSvg"></svg>
+            <div id="qrcodeArea"></div>
+            <div id="barcodeCaption" class="barcode-caption"></div>
+            <button type="button" id="copyBtn" class="barcode-source-btn" style="display:none;">复制条码</button>
+            <div id="productInfo" class="product-info"></div>
+        </div>
+    </div>
+</div>
+
+<div class="page-footer">© 2026 盒马商品条码生成器Plus - 折扣码生成仅限管理员使用</div>
+
+<!-- 登录弹窗（本页必须登录才能使用，不支持点击空白关闭） -->
+<div id="loginModal" class="modal-overlay" style="display:none;">
+    <div class="modal">
+        <h3>管理员登录</h3>
+        <div class="modal-body">
+            <div class="form-row">
+                <label>管理口令:</label>
+                <input type="password" id="loginPasswordInput" placeholder="输入管理口令" autocomplete="off">
+            </div>
+            <div class="form-row remember-row">
+                <label class="remember-label">
+                    <input type="checkbox" id="rememberLogin"> 保持登录（关闭浏览器后仍保留）
+                </label>
+            </div>
+            <div class="login-modal-msg" id="loginModalMsg"></div>
+        </div>
+        <div class="modal-footer">
+            <a href="stats.html" class="btn-modal btn-cancel" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">返回</a>
+            <button class="btn-modal btn-confirm" id="loginConfirmBtn">登录</button>
+        </div>
+    </div>
+</div>
+
+<script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+<script>document.write('<script src="zcode-lib.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+<script>document.write('<script src="zcode.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+
+</body>
+</html>

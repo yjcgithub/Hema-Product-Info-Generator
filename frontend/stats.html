@@ -1,0 +1,448 @@
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>使用量统计 - 条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <!-- 缓存版本控制 -->
+    <script>
+        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="stats.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+</head>
+<body>
+    <div class="container">
+        <!-- 浏览器自动填充陷阱字段（吸收密码管理器误填充） -->
+        <input type="text" name="prevent-user" style="display:none" autocomplete="off" tabindex="-1" aria-hidden="true">
+        <input type="password" name="prevent-pass" style="display:none" autocomplete="new-password" tabindex="-1" aria-hidden="true">
+
+        <div class="page-header">
+            <div class="page-header-left">
+                <a href="https://tm.yjmc.xyz" class="back-link">← 返回主页</a>
+                <h1>数据看板</h1>
+                <div id="versionInfo" class="version-info" style="font-size:11px;color:#999;"></div>
+            </div>
+            <div class="page-header-right">
+                <span id="loginStatus" class="login-badge" style="display:none;">
+                    <span class="login-dot"></span>
+                    <span id="loginCountdown"></span>
+                </span>
+                <button class="btn btn-primary" id="loginBtn">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+                        <polyline points="10 17 15 12 10 7"></polyline>
+                        <line x1="15" y1="12" x2="3" y2="12"></line>
+                    </svg>
+                    登录
+                </button>
+                <button class="btn btn-outline" id="logoutBtn" style="display:none;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                        <polyline points="16 17 21 12 16 7"></polyline>
+                        <line x1="21" y1="12" x2="9" y2="12"></line>
+                    </svg>
+                    登出
+                </button>
+                <button class="btn btn-outline" id="refreshBtn">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <polyline points="1 20 1 14 7 14"></polyline>
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                    </svg>
+                    <span>刷新</span><span id="autoRefreshCountdown" class="refresh-countdown">(60s)</span>
+                </button>
+                <button class="btn btn-danger" id="resetBtn">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6"></path>
+                        <path d="M10 11v6M14 11v6"></path>
+                    </svg>
+                    重置
+                </button>
+            </div>
+        </div>
+
+        <!-- 概览卡片 -->
+        <div class="overview-grid">
+            <div class="metric-card metric-blue">
+                <div class="metric-top">
+                    <span class="metric-label">总访问次数</span>
+                    <div class="metric-icon">📊</div>
+                </div>
+                <div class="metric-value" id="totalRequests">-</div>
+                <div class="metric-trend">累计全部请求</div>
+            </div>
+            <div class="metric-card metric-cyan">
+                <div class="metric-top">
+                    <span class="metric-label">累计用户</span>
+                    <div class="metric-icon">👥</div>
+                </div>
+                <div class="metric-value" id="totalVisitors">-</div>
+                <div class="metric-trend">今日访客：<span id="todayVisitors">-</span></div>
+            </div>
+            <div class="metric-card metric-green">
+                <div class="metric-top">
+                    <span class="metric-label">API 请求</span>
+                    <div class="metric-icon">🔌</div>
+                </div>
+                <div class="metric-value" id="apiRequests">-</div>
+                <div class="metric-trend">接口调用次数</div>
+            </div>
+            <div class="metric-card metric-purple">
+                <div class="metric-top">
+                    <span class="metric-label">条码查询</span>
+                    <div class="metric-icon">🔍</div>
+                </div>
+                <div class="metric-value" id="barcodeQueries">-</div>
+                <div class="metric-trend">条码/编码搜索</div>
+            </div>
+            <div class="metric-card metric-orange">
+                <div class="metric-top">
+                    <span class="metric-label">条码生成</span>
+                    <div class="metric-icon">🏷️</div>
+                </div>
+                <div class="metric-value" id="barcodeGenerated">-</div>
+                <div class="metric-trend">成功生成次数</div>
+            </div>
+            <div class="metric-card metric-red">
+                <div class="metric-top">
+                    <span class="metric-label">错误请求</span>
+                    <div class="metric-icon">⚠️</div>
+                </div>
+                <div class="metric-value" id="errorCount">-</div>
+                <div class="metric-trend">API 错误响应</div>
+            </div>
+        </div>
+
+        <!-- 趋势图表区 -->
+        <div class="chart-row">
+            <div class="panel panel-wide">
+                <div class="panel-header">
+                    <h3>每日访问趋势</h3>
+                    <span class="panel-sub">最近 30 天</span>
+                </div>
+                <div class="panel-body">
+                    <div class="chart-bar-vertical" id="dailyChart">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>今日小时分布</h3>
+                    <span class="panel-sub">24 小时</span>
+                </div>
+                <div class="panel-body">
+                    <div class="chart-bar-horizontal" id="hourlyChart">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 运行信息 -->
+        <div class="info-row">
+            <div class="info-card">
+                <span class="info-card-label">服务启动</span>
+                <span class="info-card-value" id="startTime">-</span>
+            </div>
+            <div class="info-card">
+                <span class="info-card-label">最近活跃</span>
+                <span class="info-card-value" id="lastActiveTime">-</span>
+            </div>
+            <div class="info-card">
+                <span class="info-card-label">运行时长</span>
+                <span class="info-card-value" id="uptime">-</span>
+            </div>
+            <div class="info-card">
+                <span class="info-card-label">日均访问</span>
+                <span class="info-card-value" id="avgDaily">-</span>
+            </div>
+        </div>
+
+        <!-- 排行分析区 -->
+        <div class="rank-grid">
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>页面访问排行</h3>
+                    <span class="panel-sub">Top 15</span>
+                </div>
+                <div class="panel-body">
+                    <div class="rank-list" id="pageRank">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>API 接口排行</h3>
+                    <span class="panel-sub">Top 15</span>
+                </div>
+                <div class="panel-body">
+                    <div class="rank-list" id="apiRank">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>HTTP 方法分布</h3>
+                </div>
+                <div class="panel-body">
+                    <div class="rank-list" id="methodRank">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>数据操作统计</h3>
+                </div>
+                <div class="panel-body">
+                    <div class="rank-list" id="dataOps">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>高频商品生成排行</h3>
+                    <span class="panel-sub" id="generatedProductSub">Top 15</span>
+                </div>
+                <div class="panel-body">
+                    <div class="rank-list" id="generatedProductRank">
+                        <div class="empty-tip">加载中...</div>
+                    </div>
+                </div>
+            </div>
+
+        <!-- 每日明细 -->
+        <div class="panel">
+            <div class="panel-header">
+                <h3>每日明细</h3>
+                <span class="panel-sub" id="dailyDateRange">-</span>
+            </div>
+            <div class="panel-body">
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>日期</th>
+                                <th class="col-num">总访问</th>
+                                <th class="col-num">访客数</th>
+                                <th class="col-num">API 请求</th>
+                                <th class="col-num">条码查询</th>
+                                <th class="col-num">条码生成</th>
+                                <th class="col-num">错误数</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dailyTable">
+                            <tr><td colspan="7" class="empty-tip">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="dailyPagination" style="display:none;">
+                    <button class="btn btn-sm btn-outline" id="dailyPrevBtn" disabled>上一页</button>
+                    <span class="page-info" id="dailyPageInfo">第 1 / 1 页</span>
+                    <button class="btn btn-sm btn-outline" id="dailyNextBtn" disabled>下一页</button>
+                    <select class="page-size-select" id="dailyPageSize">
+                        <option value="15" selected>15 条/页</option>
+                        <option value="30">30 条/页</option>
+                        <option value="60">60 条/页</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- 条码生成记录 -->
+        <div class="panel">
+            <div class="panel-header">
+                <h3>条码生成记录</h3>
+                <div class="panel-header-right">
+                    <a class="btn btn-sm btn-primary" id="zcodeEntryLink" href="zcode.html" style="display:none;text-decoration:none;">折扣码生成</a>
+                    <span class="panel-sub" id="barcodeRecordsSub">最近生成</span>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="record-filter" id="barcodeTypeFilter" style="display:none;">
+                    <button type="button" class="filter-chip active" data-type="">全部</button>
+                    <button type="button" class="filter-chip" data-type="standard">标准条码</button>
+                    <button type="button" class="filter-chip" data-type="weight">重量条码</button>
+                    <button type="button" class="filter-chip" data-type="time">日期条码</button>
+                    <button type="button" class="filter-chip" data-type="zcode">折扣条码</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>条码内容</th>
+                                <th>商品名称</th>
+                                <th>类型</th>
+                            </tr>
+                        </thead>
+                        <tbody id="barcodeRecordsTable">
+                            <tr><td colspan="4" class="empty-tip">需管理员登录后查看</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="barcodePagination" style="display:none;">
+                    <button class="btn btn-sm btn-outline" id="barcodePrevBtn" disabled>上一页</button>
+                    <span class="page-info" id="barcodePageInfo">第 1 / 1 页</span>
+                    <button class="btn btn-sm btn-outline" id="barcodeNextBtn" disabled>下一页</button>
+                    <select class="page-size-select" id="barcodePageSize">
+                        <option value="20">20 条/页</option>
+                        <option value="50">50 条/页</option>
+                        <option value="100">100 条/页</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- 日志查看 -->
+        <div class="panel" id="logsPanel" style="display:none;">
+            <div class="panel-header">
+                <h3>系统日志</h3>
+                <span class="panel-sub" id="logsSub">需管理员登录后查看</span>
+            </div>
+            <div class="panel-body">
+                <div class="log-toolbar">
+                    <div class="log-filter-group">
+                        <select id="logTypeSelect" class="log-select">
+                            <option value="access">访问日志</option>
+                            <option value="action">操作日志</option>
+                            <option value="error">错误日志</option>
+                        </select>
+                        <select id="logDateSelect" class="log-select">
+                            <option value="">加载中...</option>
+                        </select>
+                        <input type="text" id="logKeywordInput" class="log-input" placeholder="搜索关键词...">
+                        <button class="btn btn-sm btn-primary" id="logSearchBtn">搜索</button>
+                    </div>
+                    <div class="log-stats">
+                        <span id="logTotalInfo">共 0 条</span>
+                    </div>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:160px;">时间</th>
+                                <th style="width:80px;">类型</th>
+                                <th>详情</th>
+                                <th style="width:120px;">IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logsTable">
+                            <tr><td colspan="4" class="empty-tip">需管理员登录后查看</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="logsPagination" style="display:none;">
+                    <button class="btn btn-sm btn-outline" id="logPrevBtn" disabled>上一页</button>
+                    <span class="page-info" id="logPageInfo">第 1 / 1 页</span>
+                    <button class="btn btn-sm btn-outline" id="logNextBtn" disabled>下一页</button>
+                    <select class="page-size-select" id="logPageSize">
+                        <option value="20">20 条/页</option>
+                        <option value="50">50 条/页</option>
+                        <option value="100">100 条/页</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 登录弹窗 -->
+    <div id="loginModal" class="modal-overlay" style="display:none;">
+        <div class="modal">
+            <h3>管理员登录</h3>
+            <div class="modal-body">
+                <div class="form-row">
+                    <label>管理口令:</label>
+                    <input type="password" id="loginPasswordInput" placeholder="输入管理口令" autocomplete="off">
+                </div>
+                <div class="form-row remember-row">
+                    <label class="remember-label">
+                        <input type="checkbox" id="rememberLogin"> 保持登录（关闭浏览器后仍保留）
+                    </label>
+                </div>
+                <div class="login-modal-msg" id="loginModalMsg"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="loginCancelBtn">取消</button>
+                <button class="btn btn-primary" id="loginConfirmBtn">登录</button>
+            </div>
+        </div>
+    </div>
+
+        <!-- 统计重置弹窗 -->
+        <div id="resetModal" class="modal-overlay" style="display:none;">
+            <div class="modal reset-modal">
+                <h3>选择要重置的统计项</h3>
+                <div class="modal-body">
+                    <div class="reset-modal-tip">支持按项清空，未勾选的统计会保留。</div>
+                    <div class="reset-options-toolbar">
+                        <button type="button" class="btn btn-sm btn-outline" id="resetSelectAllBtn">全选</button>
+                        <button type="button" class="btn btn-sm btn-outline" id="resetClearBtn">清空</button>
+                    </div>
+                    <div class="reset-options">
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="requests" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">访问统计</span>
+                                <span class="reset-option-desc">总访问、API 请求、页面/API 排行、HTTP 方法、每日/小时访问</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="visitors" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">累计用户</span>
+                                <span class="reset-option-desc">累计用户、今日访客、访客去重记录</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="barcode_queries" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">条码查询统计</span>
+                                <span class="reset-option-desc">条码查询总次数与每日条码查询</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="barcode_generation" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">条码生成统计</span>
+                                <span class="reset-option-desc">条码生成次数、生成记录、高频商品排行</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="errors" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">错误统计</span>
+                                <span class="reset-option-desc">错误总数、客户端/服务端错误、每日错误</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="data_ops" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">数据操作统计</span>
+                                <span class="reset-option-desc">新增、修改、删除、导入操作计数</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="login-modal-msg" id="resetModalMsg"></div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline" id="resetCancelBtn">取消</button>
+                    <button class="btn btn-danger" id="resetConfirmBtn">确认重置</button>
+                </div>
+            </div>
+        </div>
+
+    <script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+    <script>document.write('<script src="stats.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+</body>
+</html>
