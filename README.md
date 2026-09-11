@@ -1,6 +1,6 @@
 # 盒马商品条码生成器 Plus
 
-门店自用的商品条码 / 二维码 / 折扣码生成与数据管理系统。前端为纯静态页面，后端为 Node.js + Express 服务，数据以 JSON 文件持久化，无需数据库。
+门店自用的商品条码 / 二维码 / 折扣码生成与数据管理系统。前端为纯静态页面，后端为 Node.js + Express 服务，业务数据以 **SQLite**（better-sqlite3）持久化，无需额外部署数据库服务。
 
 - 当前版本：**V5.8**
 - 前后端分离目录：`frontend/`（浏览器端）与 `backend/`（Node 服务端）
@@ -19,7 +19,7 @@
 
 | 层 | 选型 |
 |---|---|
-| 后端 | Node.js + Express，JSON 文件持久化，无数据库 |
+| 后端 | Node.js + Express，**SQLite（better-sqlite3，WAL）持久化**，查询走内存索引 |
 | 前端 | 原生 HTML / CSS / JS，无框架 |
 | 条码 / 二维码 | JsBarcode、qrcode.js（SVG） |
 | 扫码 | ZXing.js |
@@ -43,10 +43,11 @@ Hema-Product-Info-Generator/
 │   └── libs/                                # JsBarcode / qrcode / xlsx / zxing
 ├── backend/                  # Node 服务端
 │   ├── server.js             # 主服务（Express）
+│   ├── db.js / data.db       # SQLite 持久化层 / 数据库文件
 │   ├── auth.js / logger.js   # 认证 / 日志
 │   ├── package.json / .env
-│   ├── products.json / products_s.json      # 商品数据
-│   ├── barcode-records.json / stats.json    # 生成记录 / 统计
+│   ├── products.json / products_s.json      # 首次导入源 / 回滚备份
+│   ├── barcode-records.json / stats.json    # 旧记录备份 / 统计（仍为 JSON）
 │   ├── logs/ snapshots/ uploads/            # 运行期数据（自动创建）
 │   └── node_modules/
 ├── old/                      # 历史数据与脚本
@@ -66,19 +67,17 @@ npm install
 npm start        # 等价于 node server.js
 ```
 
-默认监听 `3000` 端口（可用 `PORT` 修改）。首次启动会自动创建 `logs/`、`snapshots/` 等目录并加载商品数据。
+默认监听 `3000` 端口（可用 `PORT` 修改）。首次启动会自动创建 `logs/`、`snapshots/` 等目录、创建 `data.db`，并将 `backend/` 下的旧 JSON 数据导入数据库。
 
 ### 2. 访问前端
 
-`frontend/` 为纯静态资源，可由任意静态服务器托管。本地示例：
+后端已同源托管 `frontend/` 目录，启动后直接访问：
 
-```bash
-cd frontend
-npx serve -l 5500
-# 浏览器打开 http://localhost:5500/tm.html
+```text
+http://localhost:3000/tm.html
 ```
 
-> 说明：`server.js` 的静态根是其所在目录（`backend/`），**不再托管 `frontend/`**。生产环境请让前端域名指向 `frontend/` 目录（nginx / 1Panel 等）。
+> 说明：`server.js` 除 API 与 `backend/` 静态兜底外，还会挂载上一级目录的 `frontend/`（本地开发/单机部署方便，同源调用 `/api` 无需跨域）。生产环境仍推荐由 Web 服务器（nginx / 1Panel 等）把前端域名指向 `frontend/` 目录，独立部署；此时若服务器上没有 `frontend/`，该挂载会自动失效。
 
 ## 环境变量（`backend/.env`）
 
@@ -95,6 +94,7 @@ npx serve -l 5500
 | `SNAPSHOT_RETENTION` | `20` | 快照保留条数 |
 | `SNAPSHOT_THROTTLE_SECONDS` | `300` | 单条增删改快照节流（秒） |
 | `LOG_RETENTION_DAYS` | `30` | 日志保留天数 |
+| `DB_FILE` | `data.db` | SQLite 数据库文件名（相对 `backend/`），可用它指向副本以隔离测试 |
 | `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
 
@@ -125,10 +125,13 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 
 ## 数据与持久化
 
-- 业务数据均为 `backend/` 下的 JSON 文件：`products.json`、`products_s.json`、`*-blacklist.json`、`barcode-records.json`、`stats.json`、`announcement.json`。
-- 统一采用 **2 秒防抖 + 写 `.tmp` 后 rename** 的异步原子写，避免写坏文件。
+- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`meta`（元数据）五张表。
+- **首次启动**时若库中对应数据为空，会自动从 `backend/` 下的旧 JSON 导入（`products.json`、`products_s.json`、`*-blacklist.json`、`barcode-records.json`、`announcement.json`）；导入后这些 JSON 保留作为**回滚备份**，不再被写入。
+- 写操作同步落库（事务保证），查询仍走内存索引，因此响应速度不受数据库影响。
+- `stats.json`（使用量统计）与 `snapshots/*.json`（商品快照）仍为 JSON 文件；统计沿用 2 秒防抖 + `.tmp` rename 原子写。
 - 商品快照保存在 `backend/snapshots/`（保留最近 20 条，路由已拦截禁止直接访问）。
 - 日志保存在 `backend/logs/`，按天轮转，默认保留 30 天。
+- `data.db-wal` / `data.db-shm` 是 SQLite 运行时临时文件，已加入 `.gitignore`；备份/迁移直接拷贝 `data.db` 即可（建议先停服或执行 WAL checkpoint）。
 
 ## 部署要点
 

@@ -1,6 +1,6 @@
-﻿# 盒马商品条码生成器 Plus —— 架构文档
+# 盒马商品条码生成器 Plus —— 架构文档
 
-> 同步代码现状：**V5.8**（前端页眉版本）　|　最后同步：2026-09-11
+> 同步代码现状：**V5.8**（前端页眉版本）　|　最后同步：2026-09-12
 > 面向对象：本项目维护者、部署者。使用说明见同目录《使用手册.md》。
 
 ## 目录
@@ -26,7 +26,7 @@
 - 管理能力：商品数据两套数据集（普通 / 散称）、导入导出、导入黑名单、快照回滚、公告、日志、统计看板。
 - 实时能力：前端文件改动后向在线用户**推送“发现新版本”**（SSE + 轮询双通道）；公告横幅/弹窗即时分发。
 
-主要版本演进（相对 V4.0）：新增折扣码（Z 码）体系（首页内嵌编辑器 + 独立 zcode.html）、公告系统（多公告 + 图片上传）、条码/二维码输出切换、版本 SSE 实时推送、管理员鉴权哈希化、日志检索、商品接口元数据化、异步防抖持久化、手机端管理适配。
+主要版本演进（相对 V4.0）：新增折扣码（Z 码）体系（首页内嵌编辑器 + 独立 zcode.html）、公告系统（多公告 + 图片上传）、条码/二维码输出切换、版本 SSE 实时推送、管理员鉴权哈希化、日志检索、商品接口元数据化、持久化层迁移至 SQLite（better-sqlite3，读路径仍为内存索引）、手机端管理适配。
 
 ---
 
@@ -34,14 +34,14 @@
 
 | 层 | 选型 |
 |---|---|
-| 后端 | Node.js + Express，无数据库，**JSON 文件持久化** |
+| 后端 | Node.js + Express，**SQLite 持久化**（better-sqlite3，WAL） |
 | 前端 | 原生 HTML/CSS/JS（ES5/ES6 混用），无框架 |
 | 条码/二维码 | JsBarcode（CODE128/EAN13）+ qrcode.js（SVG） |
 | 扫码 | ZXing.js（浏览器摄像头） |
 | Excel | SheetJS（xlsx.full.min.js，仅浏览器端导入导出用） |
 | 认证 | 服务端内存会话（crypto token），scrypt 口令哈希 |
 
-部署形态：前端与后端**分目录、可分域名部署**。后端 `cd backend && node server.js` 只承载 API 与 `backend/` 下的静态兜底（`express.static(__dirname)`，此时 `__dirname` 即 `backend/`）；前端 `frontend/` 为纯静态资源，需由 Web 服务器（nginx / 1Panel 等）单独托管。当前线上为前后端分域名：前端 `https://tm.yjmc.xyz` → `frontend/`，API `https://api.yjmc.xyz/api` → `backend/`；版本检测经 `.env` 的 `FRONTEND_URL` 抓取远端前端文件算哈希。公告图片独立落盘于 `https://zh.yjmc.xyz/uploads/`（`ANNOUNCE_IMG_DIR`）。
+部署形态：前端与后端**分目录，同源或分域名均可**。后端 `cd backend && node server.js` 承载 API、`backend/` 静态兜底（`express.static(__dirname)`）以及**上一级 `frontend/` 目录的同源挂载**（`FRONTEND_DIR = ../frontend`，用于本地开发/单机部署，同源调用 `/api` 免跨域；生产环境该目录不存在时挂载自动失效）。前端 `frontend/` 也可由 Web 服务器（nginx / 1Panel 等）单独托管。当前线上为前后端分域名：前端 `https://tm.yjmc.xyz` → `frontend/`，API `https://api.yjmc.xyz/api` → `backend/`；版本检测经 `.env` 的 `FRONTEND_URL` 抓取远端前端文件算哈希。公告图片独立落盘于 `https://zh.yjmc.xyz/uploads/`（`ANNOUNCE_IMG_DIR`）。
 
 ---
 
@@ -70,17 +70,19 @@ Hema-Product-Info-Generator/
 │
 ├── backend/                         # Node 服务端（静态兜底根 = 本目录）
 │   ├── server.js                    # 后端主服务（Express，约 2700 行）
+│   ├── db.js                        # SQLite 持久化层：建库建表、meta 读写、首次 JSON 导入
+│   ├── data.db                      # SQLite 数据库（商品/黑名单/条码记录/公告），WAL 模式
 │   ├── auth.js                      # 认证工厂：口令校验、会话管理、登录限流
 │   ├── logger.js                    # 日志：三级类型写入、按天轮转、分层检索、30 天清理
-│   ├── package.json                 # 依赖（express/dotenv 等），start=node server.js
+│   ├── package.json                 # 依赖（express/dotenv/better-sqlite3 等），start=node server.js
 │   ├── .env                         # 环境变量（哈希口令/CORS/FRONTEND_URL）
-│   ├── products.json                # 普通商品数据（原子写）
-│   ├── products_s.json              # 散称商品数据（原子写）
-│   ├── products-blacklist.json      # 普通商品导入黑名单（原子写，运行期生成）
-│   ├── products_s-blacklist.json    # 散称商品导入黑名单（原子写，运行期生成）
-│   ├── barcode-records.json         # 条码生成记录（≤5000 条，原子写）
-│   ├── announcement.json            # 公告数据（多公告数组，原子写，运行期生成）
-│   ├── stats.json                   # 使用量统计（防抖原子写）
+│   ├── products.json                # 普通商品数据（**仅首次启动的导入源/回滚备份**）
+│   ├── products_s.json              # 散称商品数据（**仅首次启动的导入源/回滚备份**）
+│   ├── products-blacklist.json      # 普通商品导入黑名单（同上，旧格式备份）
+│   ├── products_s-blacklist.json    # 散称商品导入黑名单（同上，旧格式备份）
+│   ├── barcode-records.json         # 条码生成记录（同上，旧格式备份）
+│   ├── announcement.json            # 公告数据（同上，旧格式备份）
+│   ├── stats.json                   # 使用量统计（**仍为 JSON**，2s 防抖原子写）
 │   ├── snapshots/                   # 商品快照目录（403 拦截）
 │   │   └── {store}-snapshot-YYYYMMDD-HHMMSS.json
 │   ├── logs/                        # 日志目录：{access|action|error}-{date}.log
@@ -164,7 +166,7 @@ Hema-Product-Info-Generator/
 4. `/api` 前缀响应加 `Cache-Control: no-cache`。
 5. **日志清理**定时器（启动 + 每 24h，配合 logger.js）。
 6. **统计中间件**：先于路由注册；命中 `SKIP_STATS_PATHS` 仅存盘 + 记 access log，否则累计各维度。
-7. 路由（认证/统计/日志/公告）→ 商品双 Router → `/libs`（30d 缓存）→ `.html` 注入 `@@VERSION@@`（把页面内占位替换为当前版本，no-store）→ 版本化 js/css 长缓存（`?t=<12位版本哈希>` 命中即 `Cache-Control: public, max-age=31536000, immutable`）→ `express.static(__dirname)` 兜底（`__dirname` 现为 `backend/`，故前端页面与资源不由本服务提供）。
+7. 路由（认证/统计/日志/公告）→ 商品双 Router → `/libs`（30d 缓存，指向 `frontend/libs`）→ `.html` 处理（优先 `frontend/`，注入 `@@VERSION@@` 占位并设 no-store）→ 版本化 js/css 长缓存（`?t=<12位版本哈希>` 命中即 `Cache-Control: public, max-age=31536000, immutable`）→ `express.static(__dirname)` 兜底（`backend/` 自身文件）→ `express.static(FRONTEND_DIR)`（同源托管 `frontend/`，本地开发直接访问 `http://localhost:3000/tm.html`）。
 
 ### 5.2 路由总表
 
@@ -185,7 +187,7 @@ Hema-Product-Info-Generator/
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|:---:|---|
 | GET | `/api/stats` | — | 统计概览（**不回传** visitors.ids） |
-| POST | `/api/stats/barcode` | — | 条码生成上报（进缓冲，2s 防抖写 records 文件） |
+| POST | `/api/stats/barcode` | — | 条码生成上报（写 SQLite `barcode_records`，同步落库） |
 | POST | `/api/stats/pageview` | — | 页面访问上报 |
 | POST | `/api/stats/visitor` | — | 访客上报（Set 去重） |
 | GET | `/api/stats/barcode-records` | ✓ | 记录分页，`?type=standard\|weight\|time\|zcode` |
@@ -221,10 +223,23 @@ Hema-Product-Info-Generator/
 
 ### 5.3 数据与写一致性
 
-- 所有业务 JSON 均走 **2 秒防抖 + 写 `.tmp` 后 rename 的异步原子写**：`products*.json`、`products*-blacklist.json`、`stats.json`、`barcode-records.json`、`announcement.json`（代码里每个 store/模块各自持 schedule/do/flush 函数，进程退出前 flush）。
+- **持久化层**：`db.js` 打开 `backend/data.db`（可用 `DB_FILE` 换库，便于测试隔离），启动即 `journal_mode=WAL` + `synchronous=NORMAL` 并幂等建表；导出 `db / getMeta / setMeta`。
+- **表结构**（四张业务表 + 一张 meta）：
+
+  | 表 | 主键 | 说明 |
+  |---|---|---|
+  | `products` | 自增 `id` | 商品，含 `store` 区分普通/散称；**条码不唯一**，以 `id` 升序维持原始行序与重复行语义 |
+  | `blacklist` | 自增 `id` | 导入黑名单，按 `id` 维持加入顺序 |
+  | `barcode_records` | 自增 `id` | 条码生成记录，`id` 越大越新，读取 `ORDER BY id DESC`，上限 5000 |
+  | `announcements` | `id` 文本 | 公告，`images` 以 JSON 字符串存储，`order_index` 排序 |
+  | `meta` | `k` | 键值：各 store 的 `lastUpdated`、`barcodeRecords:total` 等 |
+
+- **写路径**：所有业务写操作直接调用 better-sqlite3 预编译语句**同步落库**（`db.transaction()` 包裹批量或全量替换），**不再有防抖写文件**；改内存索引与写库在同一段同步代码内完成，因此响应返回时数据已持久化。
+- **读路径**：**仍走内存索引**（`barcodeIndex / codeIndex / suffixIndex / normCache`），SQLite 只负责持久化与首次导入，查询性能不受影响。
+- **首次导入与回滚**：各 store 的 `load()` 会先检查库内该 `store` 是否为空，为空且对应 JSON 存在时导入（`products.json` / `products_s.json` / `products*-blacklist.json` / `barcode-records.json` / `announcement.json`），并写入 `meta[<store>:lastUpdated]`（取 JSON 的 mtime）。导入后 JSON 文件**保留为回滚备份**，不再被写入。
+- **仍为 JSON 的文件**：`stats.json`（2s 防抖 + `.tmp` rename 原子写，保存前清理 90 天前的 daily/hourly/visitor 数据）、`snapshots/*.json`（异步写）。
 - **同步写仅剩两处**：快照删除用 `fs.unlinkSync`；公告图片落盘用 `fs.writeFileSync`（外部 uploads 目录，启动时 mkdir）。日志用 stream 追加写。
-- stats.json 在防抖保存前会先清理 90 天前的 daily/hourly/visitor 数据；barcode-records 独立文件上限 5000 条（历史从 stats.json 一次性迁移）。
-- 快照：单条写走节流（默认 300s 内同类型不再重复拍），导入/恢复强制快照；保留最近 `SNAPSHOT_RETENTION` 条。
+- 快照仍为 JSON 文件：单条写走节流（默认 300s 内同类型不再重复拍），导入/恢复强制快照；保留最近 `SNAPSHOT_RETENTION` 条。
 
 ### 5.4 版本检测与推送
 
@@ -247,7 +262,7 @@ Hema-Product-Info-Generator/
 
 ### 5.7 公告
 
-- 数据：`announcement.json` 多公告数组，项含 `{id, enabled, mode:'modal'|'banner', title(≤40字), content(≤2000字), images(≤6), order, createdAt, updatedAt}`。
+- 数据：SQLite `announcements` 表（`announcement.json` 仅在首次启动时作为导入源），项含 `{id, enabled, mode:'modal'|'banner', title(≤40字), content(≤2000字), images(≤6), order, createdAt, updatedAt}`。
 - 公开接口只回 enabled 项；SSE/轮询无（前端靠 `checkAnnouncement` + storage 跨标签同步已读）。
 - 图片：base64 解码后 `fs.writeFileSync` 落 `ANNOUNCE_IMG_DIR/uploads`，返回 `ANNOUNCE_IMG_PUBLIC_URL/<file>`；文件名随机防遍历；非图片/超 5MB 拒绝。
 - 部署注意：若服务跑在容器内，`ANNOUNCE_IMG_DIR` 必须绑定宿主机目录（否则写入容器层、对外域名 404）。
@@ -256,19 +271,33 @@ Hema-Product-Info-Generator/
 
 ## 6. 数据存储与文件格式
 
+**SQLite 数据库 `data.db`（业务数据的唯一持久化层）**
+
 ```
-products.json / products_s.json      [{barcode, code, name}, ...]  ← 内存同构数组 + 索引
-products*-blacklist.json             [{key(条码或编码), note, time, operator}, ...]
-barcode-records.json                 [{time, barcode, name, type}, ...]  ≤5000
-announcement.json                    [公告对象, ...]（见 5.7）
-stats.json { startTime, lastActiveTime,
+products          id, store, barcode, code, name                    商品（store=products | products_s）
+blacklist         id, store, key, note, added_at                    导入黑名单（key=条码/编码，或商品名称关键词）
+barcode_records   id, time, barcode, name, type                     生成记录（≤5000，id 降序即最新在前）
+announcements     id, enabled, mode, title, content, images(JSON), order_index, created_at, updated_at
+meta              k, v                                               lastUpdated / barcodeRecords:total 等
+```
+
+**JSON 文件（首次导入源 / 回滚备份 / 仍在使用）**
+
+```
+products.json / products_s.json      [{barcode, code, name}, ...]   首次启动导入源；导入后保留为备份
+products*-blacklist.json             [{key(条码/编码/名称), note, time, operator}, ...]   同上
+barcode-records.json                 [{time, barcode, name, type}, ...]   同上
+announcement.json                    [公告对象, ...]（见 5.7）        同上
+stats.json { startTime, lastActiveTime,                              ★ 仍在使用的 JSON（2s 防抖原子写）
              totalRequests, apiRequests, barcodeQueries, barcodeGenerated,
              pageViews{}, apiEndpoints{}, httpMethods{}, dataOps{},
              dailyStats{日期:{...}}, hourlyStats[24], errors{client,server},
              visitors{ ids[], total, today, daily{日期:{visitors[]}} } }
-snapshots/ {store}-snapshot-YYYYMMDD-HHMMSS.json   完整商品数组
+snapshots/ {store}-snapshot-YYYYMMDD-HHMMSS.json   完整商品数组     ★ 仍在使用的 JSON
 logs/      {access|action|error}-YYYY-MM-DD.log
 ```
+
+> `data.db-wal` / `data.db-shm` 为 SQLite 运行时临时文件，已加入 `.gitignore`，无需手工维护。
 
 `SKIP_STATS_PATHS`（统计中间件不累计、仅存盘/记访问日志）：`/api/stats*`、`/api/stats/pageview|visitor`、`/api/logs*`、`/api/version*`、`/api/auth/session`、`/api/announcement*`、`/api/announcement/upload`、`/stats`、`/favicon.ico`、`/stats.html/.css/.js`。SSE `/api/version/stream` 已含（防长连接刷量）。
 
@@ -290,6 +319,7 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 | `ANNOUNCE_IMG_DIR` | `/1Panel/1panel/www/sites/zhy.yjmc.xyz/index/uploads` | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 图片对外 URL 前缀 |
 | `LOG_RETENTION_DAYS` | `30` | 日志保留天数（logger.js） |
+| `DB_FILE` | `data.db`（相对 `backend/`） | SQLite 数据库文件名，测试时可用它指向副本隔离 |
 
 ---
 
@@ -316,7 +346,7 @@ logs/      {access|action|error}-YYYY-MM-DD.log
   → drawCode()（按 __CODE_FORMAT__ 出条码或二维码）
   → caption + 商品信息 + addToHistory(localStorage)
   → reportBarcodeGenerated(type) → POST /stats/barcode
-  → server：内存缓冲 → 2s 防抖写 barcode-records.json
+  → server：直接写入 SQLite barcode_records（同步事务）
 ```
 
 **8.3 数据管理写操作（防丢数据）**
@@ -325,7 +355,7 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 新增/更新/删除/导入/恢复
   → requireAdmin（token 滑动续期 / 口令）
   → throttledSnapshot 或强制 snapshot（写 snapshots/*.json）
-  → 改内存 → scheduleSaveStore（2s 防抖 tmp→rename 写 products*.json）
+  → 改内存索引 + 同步写入 SQLite products 表
 ```
 
 **8.4 公告分发**
@@ -348,7 +378,7 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 | 登录爆破 | 失败计数锁定（429 + Retry-After） |
 | 快照目录 | 中间件 `/snapshots` 一律 403 |
 | 快照文件名 | 恢复/对比前正则白名单，防路径穿越 |
-| 原子写 | `.tmp` + rename 防写入中断损坏 |
+| 原子写 | SQLite 事务 + WAL 保证写入完整性；`stats.json` 仍用 `.tmp` + rename |
 | 上传 | base64 白名单扩展名 + ≤5MB + 随机文件名 |
 | CORS | 白名单比对（hostname），显式 Allow-Headers |
 | 请求体 | 50MB 上限 |
@@ -362,7 +392,7 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 
 1. **`WATCHED_FILES` 未覆盖 zcode.js / zcode-lib.js / api-debug.* / libs/***：改动这些文件不触发“发现新版本”推送（zcode.html 只在 html 被改时推送）。建议把页面脚本纳入哈希（历史做法是把 html 纳入 watch，脚本同此办理），或整体改为对目录扫描。
 2. **`GET /{store}/export` 与 `POST /{store}/reload` 无鉴权**：前者可下载全量商品数据，后者可触发重读文件（DoS 风险低但建议加 requireAdmin 或低频限流）。
-3. **`express.static(__dirname)` 兜底暴露后端文件**：`__dirname` 现为 `backend/`，故 `/products.json`、`/stats.json`、`/logs/*.log`、`/node_modules` 等可直接访问（`.env` 因 dotfile 规则不可下载）。仅 `/snapshots` 被拦截。若服务直接暴露公网，建议改为白名单静态目录或对 `.json/.log` 追加拦截。
+3. **`express.static(__dirname)` 兜底暴露后端文件（迁移后风险升高）**：`__dirname` 现为 `backend/`，故 `/data.db`（**全量业务数据**）、`/db.js`、`/products.json`、`/stats.json`、`/logs/*.log`、`/node_modules` 等均可直接访问（`.env` 因 dotfile 规则不可下载）。仅 `/snapshots` 被拦截。**建议优先处理**：改为白名单静态目录，或对 `.db/.db-wal/.db-shm/.json/.log/.js` 追加拦截。
 4. **登录实现重复**：app.js / zcode.js / stats.js / data-management.js 各自实现登录弹窗与 token 存取，建议下沉到 common.js 统一。
 5. **stats.json 仍持久化全量 `visitors.ids` 与按日 visitors 数组**：虽 API 已不回传 ids，体积仍随用户增长；建议改为计数 + 低频抽样或按日 Set 落地即淘汰。
 6. **`ADMIN_PASSWORD` 默认兜底生效**：`|| '030209'` 写法导致即使 env 显式置空，明文兜底仍启用；建议默认改空字符串并依赖哈希。

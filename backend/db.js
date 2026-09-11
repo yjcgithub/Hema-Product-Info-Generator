@@ -1,0 +1,86 @@
+/**
+ * db.js - SQLite 持久化层（better-sqlite3）
+ *
+ * 职责：
+ *   1. 打开/创建数据库文件并建表（幂等）；
+ *   2. 提供 meta 键值读写（用于记录 lastUpdated、累计生成次数等）。
+ *
+ * 说明：读路径仍在各模块的内存索引中进行，本模块只负责“持久化”与建表。
+ *       旧的 JSON 数据在首次启动时由各模块的 load 逻辑导入（见 server.js），导入后 JSON 文件保留作为回滚备份。
+ */
+const path = require('path');
+const Database = require('better-sqlite3');
+
+const DB_FILE = path.join(__dirname, process.env.DB_FILE || 'data.db');
+
+const db = new Database(DB_FILE);
+// WAL：读写并发更好、写入不易阻塞；NORMAL：兼顾安全与性能（崩溃最多丢失最后一个事务）
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS meta (
+  k TEXT PRIMARY KEY,
+  v TEXT
+);
+
+-- 商品（保留重复条码：用自增 id 维持原始顺序，读取按 id 升序）
+CREATE TABLE IF NOT EXISTS products (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  store   TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  code    TEXT NOT NULL,
+  name    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_store_id      ON products(store, id);
+CREATE INDEX IF NOT EXISTS idx_products_store_barcode ON products(store, barcode);
+CREATE INDEX IF NOT EXISTS idx_products_store_code    ON products(store, code);
+
+-- 导入黑名单（按 id 维持加入顺序）
+CREATE TABLE IF NOT EXISTS blacklist (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  store    TEXT NOT NULL,
+  key      TEXT NOT NULL,
+  note     TEXT NOT NULL DEFAULT '',
+  added_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_blacklist_store_id ON blacklist(store, id);
+
+-- 条码生成记录（id 越大越新；读取按 id 降序，最多保留 5000 条）
+CREATE TABLE IF NOT EXISTS barcode_records (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  time    TEXT NOT NULL,
+  barcode TEXT NOT NULL DEFAULT '',
+  name    TEXT NOT NULL DEFAULT '',
+  type    TEXT NOT NULL DEFAULT 'standard'
+);
+
+-- 公告（images 以 JSON 字符串存储）
+CREATE TABLE IF NOT EXISTS announcements (
+  id          TEXT PRIMARY KEY,
+  enabled     INTEGER NOT NULL DEFAULT 0,
+  mode        TEXT NOT NULL DEFAULT 'banner',
+  title       TEXT NOT NULL DEFAULT '',
+  content     TEXT NOT NULL DEFAULT '',
+  images      TEXT NOT NULL DEFAULT '[]',
+  order_index INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL DEFAULT 0,
+  updated_at  INTEGER NOT NULL DEFAULT 0
+);
+`);
+
+const getMetaStmt = db.prepare('SELECT v FROM meta WHERE k = ?');
+const setMetaStmt = db.prepare(
+  'INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v'
+);
+
+function getMeta(key, dflt) {
+  const row = getMetaStmt.get(key);
+  if (!row) return dflt === undefined ? null : dflt;
+  return row.v;
+}
+function setMeta(key, value) {
+  setMetaStmt.run(key, String(value));
+}
+
+module.exports = { db, getMeta, setMeta, DB_FILE };

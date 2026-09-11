@@ -1,0 +1,10 @@
+# 运行时临时文件
+*.bak
+
+# SQLite WAL / 共享内存临时文件（随进程自动生成）
+*.db-wal
+*.db-shm
+
+# 日志
+logs/
+*.log

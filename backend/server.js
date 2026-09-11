@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -7,11 +7,12 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const { logAccess, logAction, logError, readLogs, getLogDates, getLogDateStr, cleanupOldLogs } = require(path.join(__dirname, 'logger'));
 const { createAuth } = require(path.join(__dirname, 'auth'));
+const { db, getMeta, setMeta } = require(path.join(__dirname, 'db'));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '030209'; // 明文口令（建议留空，改用 ADMIN_PASSWORD_HASH）
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || ''; // 明文口令（建议留空，改用 ADMIN_PASSWORD_HASH）
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || ''; // scrypt$saltHex$hashHex，优先使用
 const SNAPSHOT_RETENTION = parseInt(process.env.SNAPSHOT_RETENTION) || 20;
 const SESSION_TTL = parseInt(process.env.SESSION_TTL) || 7200; // 会话有效期（秒），默认2小时
@@ -109,6 +110,9 @@ const WATCHED_FILES = [
 ];
 
 const FRONTEND_URL = process.env.FRONTEND_URL || '';
+
+// 前端静态资源目录：本地开发/单机部署时由本服务同源托管（生产环境前端可由独立域名承载）
+const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
 
 // 版本号和文件哈希缓存（由 computeContentVersion 统一更新，/api/version 直接读取）
 let appVersion = '';
@@ -210,7 +214,8 @@ async function computeFileHash(file) {
     }
     console.log(`[version] 从前端服务器获取 ${file} 失败，尝试本地`);
   }
-  const filePath = path.join(__dirname, file);
+  const localFrontendPath = path.join(FRONTEND_DIR, file);
+  const filePath = fs.existsSync(localFrontendPath) ? localFrontendPath : path.join(__dirname, file);
   if (fs.existsSync(filePath)) {
     return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').substring(0, 12);
   }
@@ -259,102 +264,82 @@ let stats = {
   }
 };
 
-const MAX_BARCODE_RECORDS = 500;
 const RESET_ALL_STATS_ITEMS = ['requests', 'visitors', 'barcode_queries', 'barcode_generation', 'errors', 'data_ops'];
 
-// ====== 条码生成记录（独立文件存储） ======
-const BARCODE_RECORDS_FILE = path.join(__dirname, 'barcode-records.json');
-const MAX_BARCODE_RECORDS_FILE = 5000; // 独立文件最多保存 5000 条
-let barcodeRecordsCount = 0; // 总生成次数（从独立文件统计）
-let pendingBarcodeRecords = []; // 待写入文件的新记录缓冲区
-let cachedFileRecords = null; // 文件记录内存缓存，避免每次搜索都读磁盘
+// ====== 条码生成记录（SQLite 存储，最多保留 5000 条；id 越大越新） ======
+const BARCODE_RECORDS_FILE = path.join(__dirname, 'barcode-records.json'); // 旧 JSON，仅用于首次导入
+const MAX_BARCODE_RECORDS_FILE = 5000; // 最多保留 5000 条
+let barcodeRecordsCount = 0;           // 总生成次数
+let cachedBarcodeRecords = null;       // 内存缓存（id 降序，即最新在前）
+
+const dbSelBarcodeRecords = db.prepare('SELECT time, barcode, name, type FROM barcode_records ORDER BY id DESC LIMIT ?');
+const dbInsBarcodeRecord = db.prepare('INSERT INTO barcode_records (time, barcode, name, type) VALUES (?, ?, ?, ?)');
+const dbTrimBarcodeRecords = db.prepare(
+  'DELETE FROM barcode_records WHERE id <= COALESCE((SELECT id FROM barcode_records ORDER BY id DESC LIMIT 1 OFFSET ?), -1)'
+);
 
 function loadBarcodeRecords() {
-  if (fs.existsSync(BARCODE_RECORDS_FILE)) {
+  // 首次运行：把旧的 barcode-records.json 导入数据库（仅当表为空时执行）
+  if (db.prepare('SELECT COUNT(*) AS c FROM barcode_records').get().c === 0 && fs.existsSync(BARCODE_RECORDS_FILE)) {
     try {
-      const content = fs.readFileSync(BARCODE_RECORDS_FILE, 'utf-8');
-      const saved = JSON.parse(content);
+      const saved = JSON.parse(fs.readFileSync(BARCODE_RECORDS_FILE, 'utf-8'));
       const records = Array.isArray(saved.records) ? saved.records : [];
-      barcodeRecordsCount = saved.total || records.length;
-      cachedFileRecords = records;
-      console.log(`[barcode-records] 已加载 ${records.length} 条记录，总生成 ${barcodeRecordsCount} 次`);
-    } catch (err) {
-      console.error('[barcode-records] 加载失败:', err.message);
-    }
-  } else if (fs.existsSync(STATS_FILE)) {
-    // 一次性迁移：从 stats.json 中迁移旧版条码记录到独立文件
-    try {
-      const content = fs.readFileSync(STATS_FILE, 'utf-8');
-      const saved = JSON.parse(content);
-      const oldRecords = Array.isArray(saved.barcodeRecords) ? saved.barcodeRecords : [];
-      if (oldRecords.length > 0) {
-        const tmpFile = BARCODE_RECORDS_FILE + '.tmp';
-        fs.writeFileSync(tmpFile, JSON.stringify({
-          total: oldRecords.length,
-          records: oldRecords
-        }), 'utf-8');
-        fs.renameSync(tmpFile, BARCODE_RECORDS_FILE);
-        barcodeRecordsCount = oldRecords.length;
-        cachedFileRecords = oldRecords;
-        console.log(`[barcode-records] 已从 stats.json 迁移 ${oldRecords.length} 条记录`);
+      if (records.length > 0) {
+        // 旧文件为「最新在前」，倒序写入使最新记录获得最大 id
+        db.transaction(() => {
+          for (let i = records.length - 1; i >= 0; i--) {
+            const r = records[i] || {};
+            dbInsBarcodeRecord.run(
+              String(r.time == null ? '' : r.time),
+              String(r.barcode == null ? '' : r.barcode),
+              String(r.name == null ? '' : r.name),
+              String(r.type == null ? '' : r.type)
+            );
+          }
+        })();
+        setMeta('barcodeRecords:total', saved.total || records.length);
+        console.log(`[barcode-records] 已从 JSON 导入 ${records.length} 条到 SQLite`);
       }
     } catch (err) {
-      console.error('[barcode-records] 迁移失败:', err.message);
+      console.error('[barcode-records] 导入失败:', err.message);
     }
   }
+  barcodeRecordsCount = parseInt(getMeta('barcodeRecords:total')) || 0;
+  dbTrimBarcodeRecords.run(MAX_BARCODE_RECORDS_FILE);
+  cachedBarcodeRecords = null;
+  const rows = dbSelBarcodeRecords.all(MAX_BARCODE_RECORDS_FILE);
+  cachedBarcodeRecords = rows;
+  console.log(`[barcode-records] 已从 SQLite 加载 ${rows.length} 条记录，总生成 ${barcodeRecordsCount} 次`);
 }
 
-let saveBarcodeRecordsTimer = null;
-function scheduleSaveBarcodeRecords() {
-  if (saveBarcodeRecordsTimer) return;
-  saveBarcodeRecordsTimer = setTimeout(() => {
-    saveBarcodeRecordsTimer = null;
-    try {
-      const tmpFile = BARCODE_RECORDS_FILE + '.tmp';
-      // 从文件读已有记录，再把待写入的新记录合并到前面
-      const existingRecords = readBarcodeRecordsFromFile();
-      let allRecords = pendingBarcodeRecords.concat(existingRecords);
-      pendingBarcodeRecords = [];
-      if (allRecords.length > MAX_BARCODE_RECORDS_FILE) {
-        allRecords = allRecords.slice(0, MAX_BARCODE_RECORDS_FILE);
-      }
-      cachedFileRecords = allRecords;
-      const payload = JSON.stringify({
-        total: barcodeRecordsCount,
-        records: allRecords
-      });
-      // 异步写入：不阻塞事件循环
-      fs.writeFile(tmpFile, payload, 'utf-8', (err) => {
-        if (err) { console.error('[barcode-records] 写入失败:', err.message); return; }
-        fs.rename(tmpFile, BARCODE_RECORDS_FILE, (err) => {
-          if (err) console.error('[barcode-records] 重命名失败:', err.message);
-        });
-      });
-    } catch (err) {
-      console.error('[barcode-records] 保存失败:', err.message);
+// 追加一条生成记录：落库 + 维护内存缓存 + 清理超出上限的旧记录
+function appendBarcodeRecord(record) {
+  dbInsBarcodeRecord.run(record.time, record.barcode, record.name, record.type);
+  dbTrimBarcodeRecords.run(MAX_BARCODE_RECORDS_FILE);
+  if (cachedBarcodeRecords) {
+    cachedBarcodeRecords.unshift(record);
+    if (cachedBarcodeRecords.length > MAX_BARCODE_RECORDS_FILE) {
+      cachedBarcodeRecords.length = MAX_BARCODE_RECORDS_FILE;
     }
-  }, 2000);
-}
-
-function readBarcodeRecordsFromFile() {
-  if (cachedFileRecords !== null) return cachedFileRecords;
-  try {
-    if (fs.existsSync(BARCODE_RECORDS_FILE)) {
-      const content = fs.readFileSync(BARCODE_RECORDS_FILE, 'utf-8');
-      const saved = JSON.parse(content);
-      cachedFileRecords = Array.isArray(saved.records) ? saved.records : [];
-      return cachedFileRecords;
-    }
-  } catch (err) {
-    console.error('[barcode-records] 读取失败:', err.message);
   }
-  cachedFileRecords = [];
-  return cachedFileRecords;
+  barcodeWeightCacheDirty = true;
+  topGeneratedProductsCacheDirty = true;
 }
 
-// 获取所有条码记录（文件 + 待写入缓冲区）
+// 获取所有条码记录（内存缓存，最新在前）
 function getAllBarcodeRecords() {
-  return pendingBarcodeRecords.concat(readBarcodeRecordsFromFile());
+  if (cachedBarcodeRecords === null) {
+    cachedBarcodeRecords = dbSelBarcodeRecords.all(MAX_BARCODE_RECORDS_FILE);
+  }
+  return cachedBarcodeRecords;
+}
+
+// 清空所有条码记录（统计重置用）
+function clearBarcodeRecords() {
+  db.prepare('DELETE FROM barcode_records').run();
+  setMeta('barcodeRecords:total', 0);
+  barcodeRecordsCount = 0;
+  cachedBarcodeRecords = [];
 }
 
 // ====== 条码生成次数权重缓存（避免每次搜索都重建 Map） ======
@@ -748,6 +733,7 @@ app.get('/api/stats', (req, res) => {
 app.post('/api/stats/barcode', (req, res) => {
   stats.barcodeGenerated++;
   barcodeRecordsCount++;
+  setMeta('barcodeRecords:total', barcodeRecordsCount);
   const today = getTodayStr();
   if (!stats.dailyStats[today]) {
     stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, barcodeGenerated: 0, errors: 0 };
@@ -762,14 +748,7 @@ app.post('/api/stats/barcode', (req, res) => {
     type: body.type ? String(body.type).slice(0, 20) : 'standard'
   };
   if (record.barcode || record.name) {
-    // 加入待写入缓冲区，异步延迟保存到独立文件
-    pendingBarcodeRecords.unshift(record);
-    if (pendingBarcodeRecords.length > MAX_BARCODE_RECORDS) {
-      pendingBarcodeRecords = pendingBarcodeRecords.slice(0, MAX_BARCODE_RECORDS);
-    }
-    barcodeWeightCacheDirty = true; // 标记权重缓存需要重建
-    topGeneratedProductsCacheDirty = true; // 标记高频商品统计需要重建
-    scheduleSaveBarcodeRecords();
+    appendBarcodeRecord(record); // 落库 + 维护缓存 + 标记权重统计需重建
   }
 
   scheduleSaveStats();
@@ -867,10 +846,6 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
   };
 
   if (saveStatsTimer) { clearTimeout(saveStatsTimer); saveStatsTimer = null; }
-  if (resetItems.includes('barcode_generation') && saveBarcodeRecordsTimer) {
-    clearTimeout(saveBarcodeRecordsTimer);
-    saveBarcodeRecordsTimer = null;
-  }
 
   if (isFullReset) {
     stats = {
@@ -894,22 +869,13 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
         ids: []
       }
     };
-    barcodeRecordsCount = 0;
-    pendingBarcodeRecords = [];
-    cachedFileRecords = [];
+    clearBarcodeRecords();
     barcodeWeightCache = null;
     barcodeWeightCacheDirty = true;
     topGeneratedProductsCache = null;
     topGeneratedProductsCacheDirty = true;
     visitorIdsSet = new Set();
     dailyVisitorSets = {};
-    try {
-      if (fs.existsSync(BARCODE_RECORDS_FILE)) {
-        fs.unlinkSync(BARCODE_RECORDS_FILE);
-      }
-    } catch (err) {
-      console.error('[barcode-records] 清理失败:', err.message);
-    }
   } else {
     if (resetItems.includes('requests')) {
       stats.totalRequests = 0;
@@ -933,20 +899,11 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
     if (resetItems.includes('barcode_generation')) {
       stats.barcodeGenerated = 0;
       zeroDailyStatsField('barcodeGenerated');
-      barcodeRecordsCount = 0;
-      pendingBarcodeRecords = [];
-      cachedFileRecords = [];
+      clearBarcodeRecords();
       barcodeWeightCache = null;
       barcodeWeightCacheDirty = true;
       topGeneratedProductsCache = null;
       topGeneratedProductsCacheDirty = true;
-      try {
-        if (fs.existsSync(BARCODE_RECORDS_FILE)) {
-          fs.unlinkSync(BARCODE_RECORDS_FILE);
-        }
-      } catch (err) {
-        console.error('[barcode-records] 清理失败:', err.message);
-      }
     }
     if (resetItems.includes('errors')) {
       stats.errors = { total: 0, client: 0, server: 0 };
@@ -1007,45 +964,6 @@ app.post('/api/auth/login', loginHandler);
 app.post('/api/auth/logout', logoutHandler);
 app.get('/api/auth/session', sessionHandler);
 
-// 通用异步防抖保存器：2 秒内多次变更合并为一次落盘（temp + rename 原子写，防止写入中途损坏）
-function createDebouncedWriter(filePath, getData, label) {
-  let timer = null;
-  let dirty = false;
-
-  function writeNow(cb) {
-    try {
-      const tmp = filePath + '.tmp';
-      fs.writeFile(tmp, JSON.stringify(getData()), 'utf-8', (err) => {
-        if (err) {
-          console.error(`[${label}] 写入失败:`, err.message);
-          if (cb) cb(err);
-          return;
-        }
-        fs.rename(tmp, filePath, (err2) => {
-          if (err2) console.error(`[${label}] 重命名失败:`, err2.message);
-          if (cb) cb(err2);
-        });
-      });
-    } catch (err) {
-      console.error(`[${label}] 保存失败:`, err.message);
-      if (cb) cb(err);
-    }
-  }
-
-  function save() {
-    dirty = true;
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (!dirty) return;
-      dirty = false;
-      writeNow();
-    }, 2000);
-  }
-
-  return { save };
-}
-
 // 稳定 Top-K 选择：按 cmp 升序保留前 k 个，键相等时保持输入顺序。
 // 与「稳定排序后 slice(0, k)」结果等价，但避免对全部候选项做 O(m log m) 全量排序。
 function selectTopK(arr, k, cmp) {
@@ -1075,6 +993,48 @@ function createProductStore(fileName) {
   let barcodeIndex = new Map();  // barcode -> item 引用
   let codeIndex = new Map();     // code   -> item[] 引用
   let suffixIndex = new Map();   // barcode 后 4 位 -> item[] 引用（4 位短输入 O(1) 匹配）
+
+  // ====== SQLite 持久化（读路径仍走内存索引，此处只负责落库） ======
+  const storeKey = fileName.replace(/\.json$/i, '');
+  const jsonFile = path.join(__dirname, fileName);
+  const rowIds = new WeakMap();  // item 对象 -> products.id，用于精确更新/删除（条码可能重复）
+  const dbInsProduct = db.prepare('INSERT INTO products (store, barcode, code, name) VALUES (?, ?, ?, ?)');
+  const dbDelProduct = db.prepare('DELETE FROM products WHERE id = ?');
+  const dbDelAllProducts = db.prepare('DELETE FROM products WHERE store = ?');
+  const dbSelProducts = db.prepare('SELECT id, barcode, code, name FROM products WHERE store = ? ORDER BY id');
+  const dbUpdProduct = db.prepare('UPDATE products SET barcode = ?, code = ?, name = ? WHERE id = ?');
+
+  // 首次运行：把旧的 products*.json 导入数据库（仅当该数据集在库中为空时执行）
+  function importProductsFromJsonIfEmpty() {
+    if (db.prepare('SELECT COUNT(*) AS c FROM products WHERE store = ?').get(storeKey).c > 0) return;
+    if (!fs.existsSync(jsonFile)) return;
+    let arr;
+    try { arr = JSON.parse(fs.readFileSync(jsonFile, 'utf-8')); } catch (e) { return; }
+    if (!Array.isArray(arr) || arr.length === 0) return;
+    const rows = arr.map(it => ({
+      barcode: String((it && it.barcode) || ''),
+      code: String((it && it.code) || ''),
+      name: String((it && it.name) || '')
+    }));
+    db.transaction((list) => {
+      for (const it of list) dbInsProduct.run(storeKey, it.barcode, it.code, it.name);
+    })(rows);
+    try { setMeta(`${storeKey}:lastUpdated`, fs.statSync(jsonFile).mtimeMs); } catch (e) { /* 忽略 */ }
+    console.log(`[${fileName}] 已从 JSON 导入 ${rows.length} 条到 SQLite`);
+  }
+
+  // 全量落库（全量替换 / 快照恢复用）：清空后按内存顺序重建
+  function persistAllProducts() {
+    db.transaction((list) => {
+      dbDelAllProducts.run(storeKey);
+      for (const it of list) dbInsProduct.run(storeKey, it.barcode, it.code, it.name);
+    })(data);
+    const rows = dbSelProducts.all(storeKey);
+    for (let i = 0; i < rows.length; i++) {
+      if (data[i]) rowIds.set(data[i], rows[i].id);
+    }
+    setMeta(`${storeKey}:lastUpdated`, lastUpdated);
+  }
 
   // ====== 规范化/小写预计算缓存（WeakMap：随 item 对象 GC，无内存泄漏） ======
   const normCache = new WeakMap();
@@ -1106,25 +1066,40 @@ function createProductStore(fileName) {
   let blacklistNameKeys = [];       // 名称规则（含非数字字符的 key），用于名称模糊（包含）匹配
   const blacklistFile = fileName.replace(/\.json$/i, '') + '-blacklist.json';
 
-  function loadBlacklist() {
-    const p = path.join(__dirname, blacklistFile);
-    if (fs.existsSync(p)) {
-      try {
-        const arr = JSON.parse(fs.readFileSync(p, 'utf-8'));
-        blacklist = Array.isArray(arr)
-          ? arr.filter(e => e && String(e.key || '').trim()).map(e => ({
-              key: String(e.key).trim(),
-              note: String(e.note || ''),
-              addedAt: e.addedAt || ''
-            }))
-          : [];
-      } catch (err) {
-        console.error(`[${blacklistFile}] 黑名单加载失败:`, err.message);
-        blacklist = [];
-      }
-    } else {
-      blacklist = [];
+  const blacklistJsonFile = path.join(__dirname, blacklistFile);
+  const dbSelBlacklist = db.prepare('SELECT key, note, added_at FROM blacklist WHERE store = ? ORDER BY id');
+  const dbInsBlacklist = db.prepare('INSERT INTO blacklist (store, key, note, added_at) VALUES (?, ?, ?, ?)');
+  const dbDelBlacklist = db.prepare('DELETE FROM blacklist WHERE store = ? AND key = ?');
+
+  // 首次运行：把旧的 *-blacklist.json 导入数据库（仅当库中该数据集黑名单为空时执行）
+  function importBlacklistFromJsonIfEmpty() {
+    if (db.prepare('SELECT COUNT(*) AS c FROM blacklist WHERE store = ?').get(storeKey).c > 0) return;
+    if (!fs.existsSync(blacklistJsonFile)) return;
+    let arr;
+    try { arr = JSON.parse(fs.readFileSync(blacklistJsonFile, 'utf-8')); } catch (e) { return; }
+    if (!Array.isArray(arr)) return;
+    const seen = new Set();
+    const rows = [];
+    for (const e of arr) {
+      const key = String((e && e.key) || '').trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ key: key, note: String((e && e.note) || ''), addedAt: (e && e.addedAt) || '' });
     }
+    if (rows.length === 0) return;
+    db.transaction((list) => {
+      for (const e of list) dbInsBlacklist.run(storeKey, e.key, e.note, e.addedAt);
+    })(rows);
+    console.log(`[${blacklistFile}] 已从 JSON 导入 ${rows.length} 条黑名单到 SQLite`);
+  }
+
+  function loadBlacklist() {
+    importBlacklistFromJsonIfEmpty();
+    blacklist = dbSelBlacklist.all(storeKey).map(r => ({
+      key: r.key,
+      note: r.note,
+      addedAt: r.added_at
+    }));
     rebuildBlacklistIndexes();
   }
 
@@ -1141,14 +1116,6 @@ function createProductStore(fileName) {
       .filter(e => /\D/.test(String(e.key || '')))
       .map(e => normalizeNameText(e.key))
       .filter(k => k);
-  }
-
-  // 黑名单异步防抖合并写
-  const blacklistWriter = createDebouncedWriter(
-    path.join(__dirname, blacklistFile), () => blacklist, blacklistFile);
-
-  function saveBlacklist() {
-    blacklistWriter.save();
   }
 
   // 判断是否命中黑名单：条码/编码精确匹配，名称模糊（包含）匹配（忽略空格与零宽字符）
@@ -1183,12 +1150,13 @@ function createProductStore(fileName) {
       if (!key) continue;
       if (blacklistSet.has(key)) { duplicates.push(key); continue; }
       blacklistSet.add(key);
-      blacklist.push({ key, note: String(note || '').trim(), addedAt: ts });
+      const noteText = String(note || '').trim();
+      blacklist.push({ key, note: noteText, addedAt: ts });
+      dbInsBlacklist.run(storeKey, key, noteText, ts);
       added++;
     }
     if (added > 0) {
       rebuildBlacklistIndexes();
-      saveBlacklist();
     }
     return { success: true, added, duplicates, total: blacklist.length, data: getBlacklist() };
   }
@@ -1198,8 +1166,8 @@ function createProductStore(fileName) {
     const idx = blacklist.findIndex(e => e.key === k);
     if (idx < 0) return { success: false, reason: 'not_found' };
     blacklist.splice(idx, 1);
+    dbDelBlacklist.run(storeKey, k);
     rebuildBlacklistIndexes();
-    saveBlacklist();
     return { success: true, total: blacklist.length, data: getBlacklist() };
   }
 
@@ -1264,27 +1232,13 @@ function createProductStore(fileName) {
   }
 
   function load() {
-    const jsonPath = path.join(__dirname, fileName);
-    if (fs.existsSync(jsonPath)) {
-      try {
-        const stat = fs.statSync(jsonPath);
-        const content = fs.readFileSync(jsonPath, 'utf-8');
-        data = JSON.parse(content);
-        rebuildIndexes();
-        lastUpdated = stat.mtime.getTime();
-        console.log(`[${fileName}] 已加载 ${data.length} 条商品数据（索引 ${barcodeIndex.size}/${codeIndex.size}）`);
-      } catch (err) {
-        console.error(`[${fileName}] 加载失败:`, err.message);
-        data = [];
-        rebuildIndexes();
-        lastUpdated = Date.now();
-      }
-    } else {
-      console.warn(`[${fileName}] 文件不存在`);
-      data = [];
-      rebuildIndexes();
-      lastUpdated = Date.now();
-    }
+    importProductsFromJsonIfEmpty();
+    const rows = dbSelProducts.all(storeKey);
+    data = rows.map(r => ({ barcode: r.barcode, code: r.code, name: r.name }));
+    for (let i = 0; i < rows.length; i++) rowIds.set(data[i], rows[i].id);
+    rebuildIndexes();
+    lastUpdated = parseInt(getMeta(`${storeKey}:lastUpdated`)) || Date.now();
+    console.log(`[${fileName}] 已从 SQLite 加载 ${data.length} 条商品数据（索引 ${barcodeIndex.size}/${codeIndex.size}）`);
     loadBlacklist();
   }
 
@@ -1451,13 +1405,10 @@ function createProductStore(fileName) {
     return { total: candidates.length, data: top.map(function (c) { return c.item; }) };
   }
 
-  // 数据文件异步防抖合并写（temp + rename 原子写，防止写入中途损坏）
-  const dataWriter = createDebouncedWriter(
-    path.join(__dirname, fileName), () => data, fileName);
-
+  // 数据变更已由各写操作直接落库，此处只更新时间戳
   function save() {
     lastUpdated = Date.now();
-    dataWriter.save();
+    setMeta(`${storeKey}:lastUpdated`, lastUpdated);
   }
 
   // 保存快照到 snapshots/ 目录，保留最近 N 条
@@ -1562,7 +1513,8 @@ function createProductStore(fileName) {
       // 替换当前数据
       data = arr.map(normalize).filter(isValidItem);
       rebuildIndexes();
-      save();
+      lastUpdated = Date.now();
+      persistAllProducts();
       return { success: true, count: data.length, savedSnapshot: preSnap.file };
     } catch (err) {
       console.error(`[${fileName}] 快照恢复失败:`, err.message);
@@ -1646,6 +1598,8 @@ function createProductStore(fileName) {
     }
     data.push(item);
     indexAdd(item);
+    const info = dbInsProduct.run(storeKey, item.barcode, item.code, item.name);
+    rowIds.set(item, Number(info.lastInsertRowid));
     save();
     return { success: true, item };
   }
@@ -1660,6 +1614,8 @@ function createProductStore(fileName) {
     const idx = data.indexOf(item);
     if (idx >= 0) data.splice(idx, 1);
     indexRemove(item);
+    const rid = rowIds.get(item);
+    if (rid !== undefined) { dbDelProduct.run(rid); rowIds.delete(item); }
     save();
     return { success: true, removed: item };
   }
@@ -1689,6 +1645,8 @@ function createProductStore(fileName) {
     item.code = newCode;
     item.name = newName;
     indexAdd(item);
+    const rid = rowIds.get(item);
+    if (rid !== undefined) dbUpdProduct.run(item.barcode, item.code, item.name, rid);
     save();
     return { success: true, item };
   }
@@ -1710,7 +1668,8 @@ function createProductStore(fileName) {
     }
     data = newData;
     rebuildIndexes();
-    save();
+    lastUpdated = Date.now();
+    persistAllProducts();
     return { success: true, count: data.length, skipped, total: data.length };
   }
 
@@ -1729,6 +1688,8 @@ function createProductStore(fileName) {
       if (existing === undefined) {
         data.push(item);
         indexAdd(item);
+        const info = dbInsProduct.run(storeKey, item.barcode, item.code, item.name);
+        rowIds.set(item, Number(info.lastInsertRowid));
         added++;
       } else {
         // 现有条目命中黑名单（如编码被拉黑但导入行编码不同）：跳过修改
@@ -1744,6 +1705,8 @@ function createProductStore(fileName) {
         } else {
           existing.name = item.name;
         }
+        const rid = rowIds.get(existing);
+        if (rid !== undefined) dbUpdProduct.run(existing.barcode, existing.code, existing.name, rid);
         updated++;
       }
     }
@@ -2132,7 +2095,8 @@ if (FRONTEND_URL) {
   }, 300000); // 每 5 分钟检测一次，避免过于频繁的 HTTP 请求
 } else {
   WATCHED_FILES.forEach(file => {
-    const filePath = path.join(__dirname, file);
+    const localFrontendPath = path.join(FRONTEND_DIR, file);
+    const filePath = fs.existsSync(localFrontendPath) ? localFrontendPath : path.join(__dirname, file);
     if (fs.existsSync(filePath)) {
       let debounceTimer = null;
       fs.watch(filePath, () => {
@@ -2277,37 +2241,80 @@ function sortAnnouncements(list) {
   });
 }
 
+// ====== 公告持久化（SQLite；公告数量很少，整体替换最简单可靠） ======
+const dbSelAnnouncements = db.prepare(
+  'SELECT id, enabled, mode, title, content, images, order_index, created_at, updated_at FROM announcements ORDER BY order_index ASC, updated_at DESC'
+);
+const dbDelAllAnnouncements = db.prepare('DELETE FROM announcements');
+const dbInsAnnouncement = db.prepare(
+  'INSERT INTO announcements (id, enabled, mode, title, content, images, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+
+function rowToAnnouncement(r) {
+  let images = [];
+  try { images = JSON.parse(r.images); } catch (e) { images = []; }
+  return {
+    id: r.id,
+    enabled: !!r.enabled,
+    mode: r.mode,
+    title: r.title,
+    content: r.content,
+    images: Array.isArray(images) ? images : [],
+    order: r.order_index,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at
+  };
+}
+
+// 全量写回公告表
+function persistAnnouncements(list) {
+  db.transaction((items) => {
+    dbDelAllAnnouncements.run();
+    for (const a of items) {
+      dbInsAnnouncement.run(
+        a.id,
+        a.enabled ? 1 : 0,
+        a.mode || 'banner',
+        a.title || '',
+        a.content || '',
+        JSON.stringify(a.images || []),
+        typeof a.order === 'number' ? a.order : 0,
+        a.createdAt || 0,
+        a.updatedAt || 0
+      );
+    }
+  })(list);
+}
+
 function loadAnnouncement() {
   try {
-    const p = path.join(__dirname, ANNOUNCEMENT_FILE);
-    if (fs.existsSync(p)) {
-      const raw = JSON.parse(fs.readFileSync(p, 'utf-8'));
-      if (Array.isArray(raw)) {
-        announcements = raw.map(o => normalizeAnnouncement(o)).filter(a => a.id);
-      } else if (raw && typeof raw === 'object' && !Array.isArray(raw.announcements)) {
-        const migrated = normalizeAnnouncement(raw);
-        announcements = [migrated];
-        console.log(`[公告] 已从单条格式迁移为多公告格式`);
-        saveAnnouncement();
-      } else if (raw && Array.isArray(raw.announcements)) {
-        announcements = raw.announcements.map(o => normalizeAnnouncement(o)).filter(a => a.id);
+    // 首次运行：把旧的 announcement.json 导入数据库（仅当表为空时执行）
+    if (db.prepare('SELECT COUNT(*) AS c FROM announcements').get().c === 0) {
+      const p = path.join(__dirname, ANNOUNCEMENT_FILE);
+      if (fs.existsSync(p)) {
+        const raw = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        let list = [];
+        if (Array.isArray(raw)) list = raw;
+        else if (raw && typeof raw === 'object' && Array.isArray(raw.announcements)) list = raw.announcements;
+        else if (raw && typeof raw === 'object') list = [raw];
+        const imported = list.map(o => normalizeAnnouncement(o)).filter(a => a.id);
+        if (imported.length > 0) {
+          persistAnnouncements(imported);
+          console.log(`[公告] 已从 JSON 导入 ${imported.length} 条到 SQLite（含单条格式迁移）`);
+        }
       }
-      announcements = sortAnnouncements(announcements);
-      const enabledCount = announcements.filter(a => a.enabled).length;
-      console.log(`[公告] 已加载 ${announcements.length} 条公告（启用 ${enabledCount} 条）`);
     }
+    announcements = sortAnnouncements(dbSelAnnouncements.all().map(rowToAnnouncement));
+    const enabledCount = announcements.filter(a => a.enabled).length;
+    console.log(`[公告] 已从 SQLite 加载 ${announcements.length} 条公告（启用 ${enabledCount} 条）`);
   } catch (err) {
     console.error('[公告] 加载失败:', err.message);
     announcements = [];
   }
 }
 
-// 公告异步防抖合并写
-const announcementWriter = createDebouncedWriter(
-  path.join(__dirname, ANNOUNCEMENT_FILE), () => announcements, '公告');
-
 function saveAnnouncement() {
-  announcementWriter.save();
+  persistAnnouncements(announcements);
 }
 
 // ========== 公开接口 ==========
@@ -2526,14 +2533,15 @@ const productsSRouter = express.Router();
 registerRoutes(productsSRouter, productsSStore, 'products-s');
 app.use('/api/products-s', productsSRouter);
 
-app.use('/libs', express.static(path.join(__dirname, 'libs'), {
+app.use('/libs', express.static(path.join(FRONTEND_DIR, 'libs'), {
   maxAge: '30d',
   etag: true,
   lastModified: true
 }));
 app.use((req, res, next) => {
   if (req.path.endsWith('.html')) {
-    const filePath = path.join(__dirname, req.path);
+    const frontendPath = path.join(FRONTEND_DIR, req.path);
+    const filePath = fs.existsSync(frontendPath) ? frontendPath : path.join(__dirname, req.path);
     if (fs.existsSync(filePath)) {
       let content = fs.readFileSync(filePath, 'utf-8');
       content = content.replace(/@@VERSION@@/g, appVersion);
@@ -2564,12 +2572,15 @@ app.use(express.static(__dirname, {
   lastModified: true
 }));
 
+// 前端静态资源同源托管：本地开发直接访问 http://localhost:PORT/tm.html
+// （生产环境前端通常由独立域名/静态服务器承载，本目录不存在时该挂载自动失效）
+app.use(express.static(FRONTEND_DIR, {
+  maxAge: '0',
+  etag: true,
+  lastModified: true
+}));
+
 app.listen(PORT, '0.0.0.0', () => {
-  setTimeout(() => {
-    try {
-      readBarcodeRecordsFromFile();
-    } catch (e) { /* 预加载失败不影响服务启动 */ }
-  }, 100);
   console.log(`服务已启动: http://localhost:${PORT}`);
   console.log(`管理口令: ${hasAdminPassword() ? '已配置' : '未配置（写操作将返回 503）'}${SCRYPT_META ? '（scrypt 哈希）' : (ADMIN_PASSWORD ? '（明文）' : '')}`);
   console.log(`CORS 跨域: ${ALLOWED_ORIGIN_LIST.length > 0 ? '已允许 ' + ALLOWED_ORIGIN_LIST.join(', ') : '未配置（默认拒绝跨域，仅允许同源）'}`);
@@ -2631,13 +2642,11 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log('【商品数据接口 - 散称商品 (/api/products-s)】');
   console.log(`  接口结构同上，路径前缀为 /api/products-s`);
   console.log('');
-  console.log('【数据文件说明】');
-  console.log(`  products.json        - 普通商品数据`);
-  console.log(`  products_s.json      - 散称商品数据`);
-  console.log(`  products-blacklist.json / products_s-blacklist.json - 导入黑名单（条码/编码精确、名称模糊）`);
-  console.log(`  stats.json           - 使用量统计数据`);
-  console.log(`  announcement.json    - 公告数据（单条，管理员发布后生成）`);
-  console.log(`  barcode-records.json - 条码生成记录（最多 5000 条）`);
+  console.log('【数据存储说明】');
+  console.log(`  data.db              - SQLite 数据库（商品/黑名单/条码生成记录/公告，WAL 模式）`);
+  console.log(`  stats.json           - 使用量统计数据（仍为 JSON）`);
+  console.log(`  products*.json / *-blacklist.json / announcement.json / barcode-records.json`);
+  console.log(`                         首次启动的导入源；导入后保留作为回滚备份`);
   console.log(`  snapshots/           - 数据快照目录（受保护，禁止直接访问）`);
   console.log(`  logs/                - 日志目录（按天分文件，access/action/error 三类）`);
   console.log('');
