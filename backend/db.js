@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS announcements (
   created_at  INTEGER NOT NULL DEFAULT 0,
   updated_at  INTEGER NOT NULL DEFAULT 0
 );
+
+-- 盒马 UMS 补录记录（id 越大越新；读取按 id 降序）
+-- status: success=成功补录入库 | failed=获取失败（UMS 未查到/cookie 失效/网络异常等）
+CREATE TABLE IF NOT EXISTS ums_records (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  time    TEXT NOT NULL,
+  input   TEXT NOT NULL DEFAULT '',
+  status  TEXT NOT NULL DEFAULT 'failed',
+  barcode TEXT NOT NULL DEFAULT '',
+  code    TEXT NOT NULL DEFAULT '',
+  name    TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  ip      TEXT NOT NULL DEFAULT ''
+);
 `);
 
 const getMetaStmt = db.prepare('SELECT v FROM meta WHERE k = ?');

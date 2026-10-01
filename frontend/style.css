@@ -324,6 +324,34 @@ input[type="text"]:focus { border-color: #6a79f5; }
     padding: 10px 0;
 }
 
+/* 未匹配到商品时：尝试从盒马 UMS 获取 */
+.ums-fetch-wrap {
+    text-align: center;
+    padding: 2px 0 10px;
+}
+
+.ums-fetch-btn {
+    padding: 6px 18px;
+    font-size: 13px;
+    color: #15b1fe;
+    background: #fff;
+    border: 1px solid #15b1fe;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.ums-fetch-btn:hover:not(:disabled) {
+    background: #15b1fe;
+    color: #fff;
+}
+
+.ums-fetch-btn:disabled {
+    color: #bbb;
+    border-color: #ddd;
+    cursor: not-allowed;
+}
+
 /* 条码生成内容切换按钮（商品条码 ↔ 商品编码） */
 .barcode-source-btn {
     display: block;

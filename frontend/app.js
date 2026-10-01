@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
@@ -331,7 +331,7 @@ function generateBarcode(skipZEditor) {
     if (dom.barcodeCaption) dom.barcodeCaption.textContent = code;
 
     searchProductFromAPI(code).then(result => {
-        displayProductInfo(result);
+        displayProductInfo(result, code);
         noteGenContext(code, result);
         addToHistory(code, result.product, result.relatedBarcodes);
         var name = result.product ? result.product.name : '';
@@ -359,7 +359,7 @@ function searchProductFromAPI(input) {
         });
 }
 
-function displayProductInfo(result) {
+function displayProductInfo(result, inputCode) {
     if (!dom.productInfo) return;
 
     if (result.product) {
@@ -386,8 +386,54 @@ function displayProductInfo(result) {
             </div>
         `;
     } else {
-        dom.productInfo.innerHTML = '<div class="product-not-found">未找到匹配的商品信息</div>';
+        renderProductNotFound(inputCode);
     }
+}
+
+// 未匹配到商品：输入为纯数字时，额外提供「尝试从盒马UMS获取」入口
+function renderProductNotFound(inputCode) {
+    const input = String(inputCode == null ? '' : inputCode).trim();
+    const canFetch = /^\d+$/.test(input);
+    dom.productInfo.innerHTML = `
+        <div class="product-not-found">未找到匹配的商品信息</div>
+        ${canFetch ? '<div class="ums-fetch-wrap"><button type="button" class="ums-fetch-btn">尝试从盒马UMS获取</button></div>' : ''}
+    `;
+    const btn = dom.productInfo.querySelector('.ums-fetch-btn');
+    if (btn) btn.addEventListener('click', () => fetchProductFromUms(input, btn));
+}
+
+// 调用后端从盒马 UMS 拉取商品（后端会写入商品库），成功后刷新展示
+function fetchProductFromUms(input, btn) {
+    btn.disabled = true;
+    btn.textContent = '正在获取...';
+    fetch(API_BASE + '/products/ums-fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: input })
+    })
+        .then(response => response.json())
+        .then(res => {
+            if (res && res.found && res.product) {
+                const result = {
+                    type: res.type,
+                    product: res.product,
+                    relatedBarcodes: (res.relatedBarcodes || []).map(bc => ({ barcode: bc }))
+                };
+                displayProductInfo(result);
+                noteGenContext(input, result);
+                addToHistory(input, result.product, result.relatedBarcodes);
+                showToast('已从盒马UMS获取并保存商品', 'success');
+            } else {
+                btn.disabled = false;
+                btn.textContent = '尝试从盒马UMS获取';
+                showToast((res && res.message) || '未获取到商品', 'error');
+            }
+        })
+        .catch(error => {
+            btn.disabled = false;
+            btn.textContent = '尝试从盒马UMS获取';
+            showToast('获取失败：' + error.message, 'error');
+        });
 }
 
 // 条码生成内容切换：'barcode' 用商品条码（输入内容）生成 | 'code' 用商品编码生成（偏好记忆）
@@ -726,7 +772,7 @@ function restoreFromHistory(code, item) {
         noteGenContext(code, result);
     } else {
         searchProductFromAPI(code).then(result => {
-            displayProductInfo(result);
+            displayProductInfo(result, code);
             noteGenContext(code, result);
         });
     }
@@ -1141,7 +1187,7 @@ function showZCodeEditor(zDataOrCode) {
             if (dom.barcodeCaption) dom.barcodeCaption.textContent = code;
 
             searchProductFromAPI(productBarcode).then(function(result) {
-                displayProductInfo(result);
+                displayProductInfo(result, productBarcode);
                 addToHistory(code, result.product, result.relatedBarcodes);
                 var name = result.product ? result.product.name : '';
                 reportBarcodeGenerated(code, name, 'zcode');

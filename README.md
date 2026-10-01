@@ -10,6 +10,7 @@
 - **码生成**：标准条码、重量条码、时间条码、折扣码（Z 码）；每条记录支持**条码 / 二维码**双格式切换（偏好本地记忆）。
 - **扫码输入**：浏览器摄像头扫码（ZXing）。
 - **商品数据管理**：普通 / 散称两套数据集，支持增删改查、搜索分页、导入导出（JSON / Excel / CSV）、快照回滚。
+- **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
 - **导入黑名单**：条码 / 编码精确匹配、名称模糊匹配；命中项在**增量合并**时跳过（全量替换时忽略黑名单）。
 - **公告系统**：多公告，支持顶部横幅与强提醒弹窗，可上传图片。
 - **统计与日志**：使用量看板，访问 / 操作 / 错误三类日志按天轮转并可检索。
@@ -44,6 +45,7 @@ Hema-Product-Info-Generator/
 ├── backend/                  # Node 服务端
 │   ├── server.js             # 主服务（Express）
 │   ├── db.js / data.db       # SQLite 持久化层 / 数据库文件
+│   ├── hema-ums.js           # 盒马 UMS 商品查询客户端（cookie 缓存 + 刷新重试）
 │   ├── auth.js / logger.js   # 认证 / 日志
 │   ├── package.json / .env
 │   ├── products.json / products_s.json      # 首次导入源 / 回滚备份
@@ -95,6 +97,8 @@ http://localhost:3000/tm.html
 | `SNAPSHOT_THROTTLE_SECONDS` | `300` | 单条增删改快照节流（秒） |
 | `LOG_RETENTION_DAYS` | `30` | 日志保留天数 |
 | `DB_FILE` | `data.db` | SQLite 数据库文件名（相对 `backend/`），可用它指向副本以隔离测试 |
+| `UMS_COOKIE_URL` | `https://api.yjmc.xyz/hpe/api/ums/cookie` | 盒马 UMS cookie 接口（返回 `{cookie}`） |
+| `UMS_ITEM_URL` | `https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json` | 盒马 UMS 商品查询接口 |
 | `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
 
@@ -120,12 +124,14 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/stats` | 统计总览 |
 | GET | `/api/logs` | 日志查询（鉴权） |
 | GET | `/api/products`、`/api/products-s` | `/list` `/query` `/search` `/export` `/import` `/blacklist` `/snapshots` 等 |
+| POST | `/api/products/ums-fetch` | 本地查不到时从盒马 UMS 拉取并入库（公开，`{input}` 须纯数字） |
+| GET | `/api/products/ums-records` | UMS 补录记录（鉴权，`?page=&pageSize=&keyword=`） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
 
 ## 数据与持久化
 
-- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`meta`（元数据）五张表。
+- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`meta`（元数据）六张表。
 - **首次启动**时若库中对应数据为空，会自动从 `backend/` 下的旧 JSON 导入（`products.json`、`products_s.json`、`*-blacklist.json`、`barcode-records.json`、`announcement.json`）；导入后这些 JSON 保留作为**回滚备份**，不再被写入。
 - 写操作同步落库（事务保证），查询仍走内存索引，因此响应速度不受数据库影响。
 - `stats.json`（使用量统计）与 `snapshots/*.json`（商品快照）仍为 JSON 文件；统计沿用 2 秒防抖 + `.tmp` rename 原子写。

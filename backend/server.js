@@ -1,13 +1,14 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-const { logAccess, logAction, logError, readLogs, getLogDates, getLogDateStr, cleanupOldLogs } = require(path.join(__dirname, 'logger'));
+const { logAccess, logAction, logError, readLogs, getLogDates, getLogDateStr, getClientIp, cleanupOldLogs } = require(path.join(__dirname, 'logger'));
 const { createAuth } = require(path.join(__dirname, 'auth'));
 const { db, getMeta, setMeta } = require(path.join(__dirname, 'db'));
+const ums = require(path.join(__dirname, 'hema-ums'));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -2529,6 +2530,117 @@ const productsRouter = express.Router();
 registerRoutes(productsRouter, productsStore, 'products');
 app.use('/api/products', productsRouter);
 
+// 盒马 UMS 补录记录：写入 ums_records 表，供数据管理页「UMS 补录记录」查看
+const dbInsUmsRecord = db.prepare(
+  'INSERT INTO ums_records (time, input, status, barcode, code, name, message, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+);
+const dbSelUmsRecords = db.prepare(
+  `SELECT time, input, status, barcode, code, name, message, ip FROM ums_records
+   WHERE input LIKE @kw ESCAPE '\\' OR barcode LIKE @kw ESCAPE '\\' OR code LIKE @kw ESCAPE '\\'
+      OR name LIKE @kw ESCAPE '\\' OR message LIKE @kw ESCAPE '\\'
+   ORDER BY id DESC LIMIT @limit OFFSET @offset`
+);
+const dbSelUmsRecordsAll = db.prepare(
+  'SELECT time, input, status, barcode, code, name, message, ip FROM ums_records ORDER BY id DESC LIMIT @limit OFFSET @offset'
+);
+const dbCntUmsRecords = db.prepare('SELECT COUNT(*) AS c FROM ums_records');
+const dbCntUmsRecordsKw = db.prepare(
+  `SELECT COUNT(*) AS c FROM ums_records
+   WHERE input LIKE @kw ESCAPE '\\' OR barcode LIKE @kw ESCAPE '\\' OR code LIKE @kw ESCAPE '\\'
+      OR name LIKE @kw ESCAPE '\\' OR message LIKE @kw ESCAPE '\\'`
+);
+
+function recordUmsLog(req, entry) {
+  try {
+    dbInsUmsRecord.run(
+      new Date().toISOString(),
+      String(entry.input || ''),
+      entry.status,
+      String(entry.barcode || ''),
+      String(entry.code || ''),
+      String(entry.name || ''),
+      String(entry.message || ''),
+      getClientIp(req)
+    );
+  } catch (err) {
+    console.error('[ums] 写入补录记录失败:', err.message);
+  }
+}
+
+// 本地库查不到商品时，尝试从盒马 UMS 拉取并写入商品库
+// 公开接口：输入必须是纯数字（前端仅在「未找到匹配的商品信息 + 纯数字」时展示入口）
+app.post('/api/products/ums-fetch', async (req, res) => {
+  const input = String((req.body && req.body.input) || req.query.input || '').trim();
+  if (!/^\d+$/.test(input)) {
+    return res.status(400).json({ success: false, message: '请输入纯数字的商品条码或编码' });
+  }
+
+  // 已存在则直接返回，不请求外部接口（不计入补录记录）
+  const existing = productsStore.query(input);
+  if (existing) {
+    return res.json({ success: true, found: true, saved: false, ...existing });
+  }
+
+  const result = await ums.queryItem(input);
+  if (!result.ok) {
+    recordUmsLog(req, { input, status: 'failed', message: result.message });
+    return res.json({ success: true, found: false, message: result.message });
+  }
+
+  const snap = productsStore.throttledSnapshot();
+  const added = productsStore.add(result.item);
+  if (!added.success && added.reason !== 'duplicate') {
+    recordUmsLog(req, { input, status: 'failed', message: added.message || '写入商品库失败' });
+    return res.status(500).json({ success: false, message: added.message || '写入商品库失败' });
+  }
+  recordUmsLog(req, {
+    input,
+    status: 'success',
+    barcode: result.item.barcode,
+    code: result.item.code,
+    name: result.item.name
+  });
+  console.log(`[ums] ${added.success ? '新增' : '已存在'}商品：${result.item.barcode} ${result.item.name}${snap && snap.file ? `（快照 ${snap.file}）` : ''}`);
+
+  const found = productsStore.query(input) || {
+    product: result.item,
+    relatedBarcodes: [result.item.barcode],
+    type: 'ums'
+  };
+  res.json({ success: true, found: true, saved: added.success, ...found });
+});
+
+// UMS 补录记录（鉴权）：分页 + 关键词搜索
+app.get('/api/products/ums-records', requireAdmin, (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page) || 1);
+  const pageSize = Math.max(1, Math.min(200, parseInt(req.query.pageSize) || 50));
+  const keyword = String(req.query.keyword || '').trim();
+  const offset = (page - 1) * pageSize;
+
+  try {
+    let total, data;
+    if (keyword) {
+      const kw = '%' + keyword.replace(/[\\%_]/g, c => '\\' + c) + '%';
+      total = dbCntUmsRecordsKw.get({ kw }).c;
+      data = dbSelUmsRecords.all({ kw, limit: pageSize, offset });
+    } else {
+      total = dbCntUmsRecords.get().c;
+      data = dbSelUmsRecordsAll.all({ limit: pageSize, offset });
+    }
+    res.json({
+      success: true,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+      keyword,
+      data
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取补录记录失败：' + err.message });
+  }
+});
+
 const productsSRouter = express.Router();
 registerRoutes(productsSRouter, productsSStore, 'products-s');
 app.use('/api/products-s', productsSRouter);
@@ -2628,6 +2740,8 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  GET    /api/products/list         - 分页搜索列表（?page=&pageSize=&keyword=&sort=）`);
   console.log(`  GET    /api/products/export       - 导出 JSON 文件`);
   console.log(`  POST   /api/products/reload       - 从文件重新加载数据`);
+  console.log(`  POST   /api/products/ums-fetch    - 本地查不到时从盒马 UMS 拉取并入库 {input}（公开，纯数字）`);
+  console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);
   console.log(`  DELETE /api/products/:barcode     - 删除单条（鉴权）`);
@@ -2661,6 +2775,8 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  SNAPSHOT_RETENTION   - 快照保留条数（默认 20）`);
   console.log(`  SNAPSHOT_THROTTLE_SECONDS - 单条增删改的快照节流秒数（默认 300，导入不受限）`);
   console.log(`  LOG_RETENTION_DAYS   - 日志保留天数（默认 30）`);
+  console.log(`  UMS_COOKIE_URL       - 盒马 UMS cookie 接口（默认 api.yjmc.xyz/hpe/api/ums/cookie）`);
+  console.log(`  UMS_ITEM_URL         - 盒马 UMS 商品查询接口（默认 ums.hemaos.com/base/itemManager/...）`);
   console.log('');
   console.log('【生成 scrypt 哈希的示例】');
   console.log('  node -e "const c=require(\'crypto\');const s=c.randomBytes(16);const h=c.scryptSync(process.argv[1],s,32);console.log(\'scrypt$\'+s.toString(\'hex\')+\'$\'+h.toString(\'hex\'))" 你的口令');

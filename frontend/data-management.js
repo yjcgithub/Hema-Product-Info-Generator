@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -13,6 +13,10 @@ const state = {
     blacklist: [],                                  // 导入黑名单 [{ key, note, addedAt }]
     blPage: 1,                                      // 黑名单明细当前页码
     blPageSize: 20,                                 // 黑名单明细每页条数
+    umsPage: 1,                                     // UMS 补录记录当前页码
+    umsPageSize: 20,                                // UMS 补录记录每页条数
+    umsKeyword: '',                                 // UMS 补录记录搜索关键词
+    umsTotal: 0,                                    // UMS 补录记录总条数
     annList: [],                                    // 公告列表（全部，含禁用）
     annEditingId: null,                             // 当前编辑中的公告 ID（null 表示未选中）
     annEditingDraft: null,                          // 当前编辑中的公告草稿对象
@@ -85,6 +89,14 @@ const dom = {
     blPrevBtn: document.getElementById('blPrevBtn'),
     blNextBtn: document.getElementById('blNextBtn'),
     blPageInfo: document.getElementById('blPageInfo'),
+    umsBody: document.getElementById('umsBody'),
+    umsSection: document.getElementById('umsSection'),
+    umsSearchInput: document.getElementById('umsSearchInput'),
+    umsSearchBtn: document.getElementById('umsSearchBtn'),
+    umsRefreshBtn: document.getElementById('umsRefreshBtn'),
+    umsPrevBtn: document.getElementById('umsPrevBtn'),
+    umsNextBtn: document.getElementById('umsNextBtn'),
+    umsPageInfo: document.getElementById('umsPageInfo'),
     annList: document.getElementById('annList'),
     annNewBtn: document.getElementById('annNewBtn'),
     annEditEmpty: document.getElementById('annEditEmpty'),
@@ -218,6 +230,7 @@ function bindEvents() {
         state.blacklist = [];
         state.blPage = 1;
         loadCount();
+        applyUmsVisibility();
         if (state.token) {
             loadList();
             loadSnapshots();
@@ -290,6 +303,40 @@ function bindEvents() {
         dom.blNextBtn.addEventListener('click', function() {
             const maxPage = Math.max(1, Math.ceil(state.blacklist.length / state.blPageSize));
             if (state.blPage < maxPage) { state.blPage++; renderBlacklist(); }
+        });
+    }
+    // UMS 补录记录
+    if (dom.umsSearchBtn) {
+        dom.umsSearchBtn.addEventListener('click', function() {
+            state.umsPage = 1;
+            state.umsKeyword = dom.umsSearchInput ? dom.umsSearchInput.value.trim() : '';
+            loadUmsRecords();
+        });
+    }
+    if (dom.umsSearchInput) {
+        dom.umsSearchInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                state.umsPage = 1;
+                state.umsKeyword = this.value.trim();
+                loadUmsRecords();
+            }
+        });
+    }
+    if (dom.umsRefreshBtn) {
+        dom.umsRefreshBtn.addEventListener('click', function() {
+            state.umsPage = 1;
+            loadUmsRecords();
+        });
+    }
+    if (dom.umsPrevBtn) {
+        dom.umsPrevBtn.addEventListener('click', function() {
+            if (state.umsPage > 1) { state.umsPage--; loadUmsRecords(); }
+        });
+    }
+    if (dom.umsNextBtn) {
+        dom.umsNextBtn.addEventListener('click', function() {
+            const maxPage = Math.max(1, Math.ceil(state.umsTotal / state.umsPageSize));
+            if (state.umsPage < maxPage) { state.umsPage++; loadUmsRecords(); }
         });
     }
     if (dom.annNewBtn) dom.annNewBtn.addEventListener('click', createAnnouncement);
@@ -418,6 +465,7 @@ function enterManagePanel() {
     loadSnapshots();
     loadBlacklist();
     loadAnnouncementAdmin();
+    applyUmsVisibility();
 }
 
 function doLogout() {
@@ -1207,6 +1255,73 @@ function quickAddBlacklist(code) {
     }).catch(err => {
         showToast('添加失败: ' + (err.message || '未知错误'), 'error');
     });
+}
+
+// ====== UMS 补录记录 ======
+// ISO 时间 → 本地 'YYYY/M/D HH:mm:ss'
+function formatIsoTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso || '';
+    const p = n => (n < 10 ? '0' + n : '' + n);
+    return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+        p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+// UMS 补录仅适用于普通商品（products）数据集：散称商品（products-s）时隐藏该区块
+function applyUmsVisibility() {
+    if (!dom.umsSection) return;
+    const isProducts = state.store === 'products';
+    dom.umsSection.style.display = isProducts ? '' : 'none';
+    if (isProducts && state.token) loadUmsRecords();
+}
+
+function loadUmsRecords() {
+    if (!dom.umsBody) return;
+    dom.umsBody.innerHTML = '<tr><td colspan="7" class="empty-tip">加载中...</td></tr>';
+    const query = '?page=' + state.umsPage + '&pageSize=' + state.umsPageSize +
+        '&keyword=' + encodeURIComponent(state.umsKeyword);
+    apiFetch('/products/ums-records' + query, { auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw data;
+            state.umsTotal = data.total || 0;
+            renderUmsRecords(data.data || [], data.totalPages || 1);
+        })
+        .catch(err => {
+            dom.umsBody.innerHTML = '<tr><td colspan="7" class="empty-tip">加载失败</td></tr>';
+            showToast('加载 UMS 补录记录失败: ' + (err.message || '未知错误'), 'error');
+        });
+}
+
+function renderUmsRecords(list, totalPages) {
+    const maxPage = Math.max(1, totalPages);
+    if (state.umsPage > maxPage) state.umsPage = maxPage;
+    if (dom.umsPageInfo) dom.umsPageInfo.textContent = state.umsPage + '/' + maxPage + ' (共' + state.umsTotal + '条)';
+    if (dom.umsPrevBtn) dom.umsPrevBtn.disabled = state.umsPage <= 1;
+    if (dom.umsNextBtn) dom.umsNextBtn.disabled = state.umsPage >= maxPage;
+
+    if (!list.length) {
+        dom.umsBody.innerHTML = '<tr><td colspan="7" class="empty-tip">' +
+            (state.umsKeyword ? '没有匹配的补录记录' : '暂无补录记录') + '</td></tr>';
+        return;
+    }
+    dom.umsBody.innerHTML = list.map(r => {
+        const ok = r.status === 'success';
+        const badge = ok
+            ? '<span class="ums-tag ums-tag-ok">成功</span>'
+            : '<span class="ums-tag ums-tag-fail">失败</span>';
+        // 成功显示商品名称，失败显示失败原因
+        const tail = ok ? escapeHtml(r.name || '') : escapeHtml(r.message || '');
+        return '<tr>' +
+            '<td>' + escapeHtml(formatIsoTime(r.time)) + '</td>' +
+            '<td>' + escapeHtml(r.input || '') + '</td>' +
+            '<td>' + badge + '</td>' +
+            '<td>' + escapeHtml(r.barcode || '-') + '</td>' +
+            '<td>' + escapeHtml(r.code || '-') + '</td>' +
+            '<td>' + (tail || '-') + '</td>' +
+            '<td>' + escapeHtml(r.ip || '-') + '</td>' +
+            '</tr>';
+    }).join('');
 }
 
 // ====== 公告管理（多公告系统） ======

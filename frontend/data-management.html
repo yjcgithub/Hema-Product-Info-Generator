@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -316,6 +316,40 @@
                             <tr><td class="empty-tip">选择上方标签查看差异</td></tr>
                         </tbody>
                     </table>
+                </div>
+            </div>
+
+            <!-- UMS 补录记录（仅适用于普通商品数据集） -->
+            <div class="section" id="umsSection">
+                <h3>UMS 补录记录 <span class="hint">本地库查不到时从盒马 UMS 补录的商品，以及获取失败的记录（按时间倒序）</span></h3>
+                <div class="info-row">
+                    <label>搜索:</label>
+                    <input type="text" id="umsSearchInput" placeholder="按输入值/条码/编码/名称/说明搜索">
+                    <button class="btn-primary" id="umsSearchBtn">搜索</button>
+                    <button class="btn-primary" id="umsRefreshBtn" style="margin-left:auto">刷新</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>输入值</th>
+                                <th>结果</th>
+                                <th>条码</th>
+                                <th>编码</th>
+                                <th>名称 / 说明</th>
+                                <th>IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="umsBody">
+                            <tr><td colspan="7" class="empty-tip">点击刷新加载补录记录</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination">
+                    <button class="btn-primary btn-sm" id="umsPrevBtn">上一页</button>
+                    <span class="page-info" id="umsPageInfo">1/1</span>
+                    <button class="btn-primary btn-sm" id="umsNextBtn">下一页</button>
                 </div>
             </div>
 

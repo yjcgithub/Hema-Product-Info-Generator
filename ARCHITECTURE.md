@@ -71,6 +71,7 @@ Hema-Product-Info-Generator/
 ├── backend/                         # Node 服务端（静态兜底根 = 本目录）
 │   ├── server.js                    # 后端主服务（Express，约 2700 行）
 │   ├── db.js                        # SQLite 持久化层：建库建表、meta 读写、首次 JSON 导入
+│   ├── hema-ums.js                  # 盒马 UMS 商品查询客户端：cookie 缓存 + 失效刷新重试
 │   ├── data.db                      # SQLite 数据库（商品/黑名单/条码记录/公告），WAL 模式
 │   ├── auth.js                      # 认证工厂：口令校验、会话管理、登录限流
 │   ├── logger.js                    # 日志：三级类型写入、按天轮转、分层检索、30 天清理
@@ -217,6 +218,8 @@ Hema-Product-Info-Generator/
 | GET | `/{store}/export` | — | 全量 JSON 附件（无鉴权，见 §10） |
 | POST | `/{store}/reload` | — | 重新从磁盘加载（无鉴权，见 §10） |
 | POST | `/{store}`、`PUT/DELETE /:barcode` | ✓ | 新增/更新/删除（写前节流快照） |
+| POST | `/api/products/ums-fetch` | — | **仅普通商品**：本地查不到时从盒马 UMS 拉取并入库 `{input}`（公开，输入须纯数字，见 §5.8） |
+| GET | `/api/products/ums-records` | ✓ | UMS 补录记录（分页 + 关键词，见 §5.8） |
 | POST | `/{store}/import` | ✓ | `{data, mode: full\|incremental}`（full=替换、incremental=合并） |
 | GET/POST | `/{store}/blacklist`、`DELETE /:key` | ✓ | 导入黑名单管理 |
 | GET | `/{store}/snapshots`、`/:file/diff`、`POST /:file/restore` | ✓ | 快照列表/差异/恢复（恢复前自动备份） |
@@ -224,7 +227,7 @@ Hema-Product-Info-Generator/
 ### 5.3 数据与写一致性
 
 - **持久化层**：`db.js` 打开 `backend/data.db`（可用 `DB_FILE` 换库，便于测试隔离），启动即 `journal_mode=WAL` + `synchronous=NORMAL` 并幂等建表；导出 `db / getMeta / setMeta`。
-- **表结构**（四张业务表 + 一张 meta）：
+- **表结构**（五张业务表 + 一张 meta）：
 
   | 表 | 主键 | 说明 |
   |---|---|---|
@@ -232,6 +235,7 @@ Hema-Product-Info-Generator/
   | `blacklist` | 自增 `id` | 导入黑名单，按 `id` 维持加入顺序 |
   | `barcode_records` | 自增 `id` | 条码生成记录，`id` 越大越新，读取 `ORDER BY id DESC`，上限 5000 |
   | `announcements` | `id` 文本 | 公告，`images` 以 JSON 字符串存储，`order_index` 排序 |
+  | `ums_records` | 自增 `id` | 盒马 UMS 补录记录（`status` = success/failed），仅追加不清理，见 §5.8 |
   | `meta` | `k` | 键值：各 store 的 `lastUpdated`、`barcodeRecords:total` 等 |
 
 - **写路径**：所有业务写操作直接调用 better-sqlite3 预编译语句**同步落库**（`db.transaction()` 包裹批量或全量替换），**不再有防抖写文件**；改内存索引与写库在同一段同步代码内完成，因此响应返回时数据已持久化。
@@ -267,6 +271,18 @@ Hema-Product-Info-Generator/
 - 图片：base64 解码后 `fs.writeFileSync` 落 `ANNOUNCE_IMG_DIR/uploads`，返回 `ANNOUNCE_IMG_PUBLIC_URL/<file>`；文件名随机防遍历；非图片/超 5MB 拒绝。
 - 部署注意：若服务跑在容器内，`ANNOUNCE_IMG_DIR` 必须绑定宿主机目录（否则写入容器层、对外域名 404）。
 
+### 5.8 盒马 UMS 商品补录（hema-ums.js）
+
+**用途**：本地商品库查不到时，按条码/编码去盒马 UMS 拉取商品并写入 `products` 表，避免手工录入。
+
+- **触发条件**：前端仅在「未找到匹配的商品信息」且输入为**纯数字**时展示「尝试从盒马UMS获取」按钮，点击才请求；`tm.html`（app.js）与 `zcode.html`（zcode.js）两处均已接入。
+- **接口**：`POST /api/products/ums-fetch`，body `{input}`（纯数字，否则 400）。公开接口（生成页无需登录）。
+- **流程**：先查本地 → 命中直接返回（`saved:false`，不打外部接口）→ 未命中则调 UMS → 拿到 `{barcode, code, name}` → 节流快照 + 写入 SQLite → 再查本地返回统一结构 `{success, found, saved, product, relatedBarcodes, type}`（与 `/query` 同构，前端可直接复用渲染逻辑）。
+- **cookie**：`UMS_COOKIE_URL` 返回 `{cookie:"..."}`；**必须原样（URL 编码形式）放入 Cookie 头，不能 `decodeURIComponent`**，否则 UMS 返回登录页 HTML。cookie 内存缓存，请求失败或返回非 JSON 时判定失效，清缓存并强制刷新重试一次。
+- **上游**：`UMS_ITEM_URL?searchValue=<值>` → `{code, info:[{barcode, code, name, ...}], success, total}`。注意 `total` 不可靠（示例中 total=0 但 info 有 1 条），以 `info.length` 判空。
+- **已有商品名可能与 UMS 不同**：本地已有该条码时不覆盖（走 `saved:false` 分支），仅在本地缺失时补录。
+- **补录记录**：每次「获取成功」与「获取失败」都写入 `ums_records` 表（`time / input / status / barcode / code / name / message / ip`）；本地已存在、未请求 UMS 的情况**不记录**。读取接口 `GET /api/products/ums-records`（鉴权，`?page=&pageSize=&keyword=`，关键词对 输入值/条码/编码/名称/说明 做 LIKE 匹配并对 `%` `_` 转义），按 `id DESC` 返回。数据管理页 `data-management.html` 底部「UMS 补录记录」区块展示，登录后自动加载；该区块**仅在「普通商品（products）」数据集下显示**，切换到「散称商品（products-s）」时由 `applyUmsVisibility()` 隐藏并跳过加载（UMS 补录只写入 `products`）。
+
 ---
 
 ## 6. 数据存储与文件格式
@@ -278,6 +294,7 @@ products          id, store, barcode, code, name                    商品（sto
 blacklist         id, store, key, note, added_at                    导入黑名单（key=条码/编码，或商品名称关键词）
 barcode_records   id, time, barcode, name, type                     生成记录（≤5000，id 降序即最新在前）
 announcements     id, enabled, mode, title, content, images(JSON), order_index, created_at, updated_at
+ums_records       id, time, input, status, barcode, code, name, message, ip     UMS 补录记录（id 降序）
 meta              k, v                                               lastUpdated / barcodeRecords:total 等
 ```
 
@@ -320,6 +337,8 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 图片对外 URL 前缀 |
 | `LOG_RETENTION_DAYS` | `30` | 日志保留天数（logger.js） |
 | `DB_FILE` | `data.db`（相对 `backend/`） | SQLite 数据库文件名，测试时可用它指向副本隔离 |
+| `UMS_COOKIE_URL` | `api.yjmc.xyz/hpe/api/ums/cookie` | 盒马 UMS cookie 接口（返回 `{cookie}`） |
+| `UMS_ITEM_URL` | `ums.hemaos.com/.../querySearchItemWithCargoOwner.json` | 盒马 UMS 商品查询接口 |
 
 ---
 
@@ -395,11 +414,12 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 3. **`express.static(__dirname)` 兜底暴露后端文件（迁移后风险升高）**：`__dirname` 现为 `backend/`，故 `/data.db`（**全量业务数据**）、`/db.js`、`/products.json`、`/stats.json`、`/logs/*.log`、`/node_modules` 等均可直接访问（`.env` 因 dotfile 规则不可下载）。仅 `/snapshots` 被拦截。**建议优先处理**：改为白名单静态目录，或对 `.db/.db-wal/.db-shm/.json/.log/.js` 追加拦截。
 4. **登录实现重复**：app.js / zcode.js / stats.js / data-management.js 各自实现登录弹窗与 token 存取，建议下沉到 common.js 统一。
 5. **stats.json 仍持久化全量 `visitors.ids` 与按日 visitors 数组**：虽 API 已不回传 ids，体积仍随用户增长；建议改为计数 + 低频抽样或按日 Set 落地即淘汰。
-6. **`ADMIN_PASSWORD` 默认兜底生效**：`|| '030209'` 写法导致即使 env 显式置空，明文兜底仍启用；建议默认改空字符串并依赖哈希。
-7. **公告图片同步写** `fs.writeFileSync`：单张 ≤5MB 同步写会短暂阻塞事件循环；可改异步写 + 上传限速。
-8. **版本号仍有残留不一致**：前端各页（tm 页眉、weight/time 页脚）已统一为 **V5.8**；但 `backend/package.json` 的 `version` 仍为 1.0.0、`main` 指向浏览器脚本 api-debug.js（已随前端移入 `frontend/`），建议一并对齐。
-9. **server.js 首行残留大量 BOM 字符**（无文件头注释），建议清理并补充模块说明。
-10. **api-debug 页硬编码 API 地址**（输入框不生效）且未接版本/公告机制，需在文档或 UI 中说明（本手册已在《使用手册》注明）。
+6. **`POST /api/products/ums-fetch` 无鉴权且会写库**：为让生成页（未登录）可用而设计为公开接口，写入内容受限于盒马 UMS 返回值（不可注入任意数据），但仍可被外部反复调用触发入库与外部请求；若暴露公网，建议加 IP 限流（如 1 次/2s）或改为登录后可用。
+7. **`ADMIN_PASSWORD` 默认兜底生效**：`|| '030209'` 写法导致即使 env 显式置空，明文兜底仍启用；建议默认改空字符串并依赖哈希。
+8. **公告图片同步写** `fs.writeFileSync`：单张 ≤5MB 同步写会短暂阻塞事件循环；可改异步写 + 上传限速。
+9. **版本号仍有残留不一致**：前端各页（tm 页眉、weight/time 页脚）已统一为 **V5.8**；但 `backend/package.json` 的 `version` 仍为 1.0.0、`main` 指向浏览器脚本 api-debug.js（已随前端移入 `frontend/`），建议一并对齐。
+10. **server.js 首行残留大量 BOM 字符**（无文件头注释），建议清理并补充模块说明。
+11. **api-debug 页硬编码 API 地址**（输入框不生效）且未接版本/公告机制，需在文档或 UI 中说明（本手册已在《使用手册》注明）。
 
 ---
 

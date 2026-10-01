@@ -329,6 +329,18 @@ button {
 .diff-changed-cell { font-family: monospace; font-size: 12px; }
 .snap-file-name { font-family: monospace; font-size: 11px; color: #999; }
 
+/* UMS 补录记录：结果标签 */
+.ums-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+}
+.ums-tag-ok { color: #52c41a; background: #f0f9eb; border: 1px solid #d9f0c4; }
+.ums-tag-fail { color: #ff4d4f; background: #fff1f0; border: 1px solid #ffd6d6; }
+
 /* 编辑模式样式 */
 .data-table tr.editing {
     background: #fffbe6;
