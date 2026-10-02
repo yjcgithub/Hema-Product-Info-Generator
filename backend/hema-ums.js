@@ -35,14 +35,14 @@ async function getCookie(force) {
 }
 
 /**
- * 按条码/编码查询盒马 UMS 商品
- * @param {string} searchValue 商品条码或编码（纯数字）
- * @returns {Promise<{ok:boolean, item?:{barcode:string,code:string,name:string}, reason?:string, message?:string}>}
+ * 调用盒马 UMS 检索商品（条码、编码或名称文本均可）
+ * @param {string} searchValue 检索值
+ * @returns {Promise<{ok:boolean, items?:Array<{barcode:string,code:string,name:string}>, reason?:string, message?:string}>}
  */
-async function queryItem(searchValue) {
+async function requestItems(searchValue) {
   const value = String(searchValue == null ? '' : searchValue).trim();
-  if (!/^\d+$/.test(value)) {
-    return { ok: false, reason: 'invalid', message: '仅支持纯数字的商品条码或编码' };
+  if (!value) {
+    return { ok: false, reason: 'invalid', message: '请输入商品条码、编码或名称' };
   }
 
   let lastError = '盒马 UMS 查询失败';
@@ -84,23 +84,52 @@ async function queryItem(searchValue) {
       lastError = `盒马 UMS 返回异常（code=${data && data.code}）`;
       continue;
     }
-    if (data.info.length === 0) {
+
+    // 仅保留字段完整的商品（UMS 同时返回 barcode/code/name）
+    const items = data.info
+      .map(raw => ({
+        barcode: String((raw && raw.barcode) || '').trim(),
+        code: String((raw && raw.code) || '').trim(),
+        name: String((raw && raw.name) || '').trim()
+      }))
+      .filter(it => it.barcode && it.code && it.name);
+
+    if (items.length === 0) {
       return { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' };
     }
-
-    const first = data.info[0] || {};
-    const item = {
-      barcode: String(first.barcode || '').trim(),
-      code: String(first.code || '').trim(),
-      name: String(first.name || '').trim()
-    };
-    if (!item.barcode || !item.code || !item.name) {
-      return { ok: false, reason: 'invalid_data', message: '盒马 UMS 返回的商品信息不完整' };
-    }
-    return { ok: true, item };
+    return { ok: true, items };
   }
 
   return { ok: false, reason: 'upstream', message: lastError };
 }
 
-module.exports = { queryItem };
+/**
+ * 按条码/编码查询单个商品（取第一条）
+ * @param {string} searchValue 商品条码或编码（纯数字）
+ * @returns {Promise<{ok:boolean, item?:{barcode:string,code:string,name:string}, reason?:string, message?:string}>}
+ */
+async function queryItem(searchValue) {
+  const value = String(searchValue == null ? '' : searchValue).trim();
+  if (!/^\d+$/.test(value)) {
+    return { ok: false, reason: 'invalid', message: '仅支持纯数字的商品条码或编码' };
+  }
+  const result = await requestItems(value);
+  if (!result.ok) return result;
+  return { ok: true, item: result.items[0] };
+}
+
+/**
+ * 文本/条码检索，返回多条（供商品名称下拉选择）
+ * @param {string} searchValue 检索值（条码、编码或名称）
+ * @param {number} [limit] 返回条数上限（默认 20，最大 50）
+ * @returns {Promise<{ok:boolean, items?:Array, reason?:string, message?:string}>}
+ */
+async function searchItems(searchValue, limit) {
+  const result = await requestItems(searchValue);
+  if (!result.ok) return result;
+  const n = Math.max(1, Math.min(50, parseInt(limit, 10) || 20));
+  return { ok: true, items: result.items.slice(0, n) };
+}
+
+module.exports = { queryItem, searchItems };
+

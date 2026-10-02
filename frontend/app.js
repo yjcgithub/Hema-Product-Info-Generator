@@ -69,7 +69,9 @@ function searchProductsByNameFromAPI(keyword) {
 function showProductDropdown(products) {
     if (!dom.productDropdown) return;
 
-    if (products.length === 0) {
+    const keyword = (dom.productNameInput.value || '').trim();
+
+    if (products.length === 0 && !keyword) {
         dom.productDropdown.innerHTML = '';
         dom.productDropdown.style.display = 'none';
         return;
@@ -97,6 +99,91 @@ function showProductDropdown(products) {
             selectProduct(code, barcode, name);
         });
     });
+
+    // 本地无匹配且有关键词：在名称下拉中提供「尝试从盒马UMS获取」入口
+    if (products.length === 0 && keyword) {
+        renderProductUmsEntry(keyword);
+    }
+}
+
+// 商品名称下拉：渲染「尝试从盒马UMS获取」入口
+function renderProductUmsEntry(keyword) {
+    if (!dom.productDropdown) return;
+    const safe = String(keyword).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    dom.productDropdown.innerHTML = `
+        <div class="product-dropdown-item ums-dropdown-item">
+            <span class="ums-dropdown-text">本地未找到，尝试从盒马UMS获取「${safe}」</span>
+        </div>
+    `;
+    dom.productDropdown.style.display = 'block';
+    const entry = dom.productDropdown.querySelector('.ums-dropdown-item');
+    if (!entry) return;
+    // 阻止默认失焦，避免下拉在异步检索期间被隐藏
+    entry.addEventListener('mousedown', e => e.preventDefault());
+    entry.addEventListener('click', () => searchProductFromUms(keyword));
+}
+
+// 点击「尝试从盒马UMS获取」：文本检索 UMS，把候选商品列在同一下拉中
+function searchProductFromUms(keyword) {
+    const textEl = dom.productDropdown && dom.productDropdown.querySelector('.ums-dropdown-text');
+    if (textEl) textEl.textContent = '正在检索盒马UMS...';
+    fetch(API_BASE + '/products/ums-search?keyword=' + encodeURIComponent(keyword) + '&limit=20')
+        .then(response => response.json())
+        .then(res => {
+            if (res && res.found && res.items && res.items.length) {
+                renderUmsResultDropdown(res.items);
+            } else {
+                showToast((res && res.message) || '盒马 UMS 未检索到商品', 'error');
+                renderProductUmsEntry(keyword);
+            }
+        })
+        .catch(error => {
+            showToast('检索失败：' + error.message, 'error');
+            renderProductUmsEntry(keyword);
+        });
+}
+
+// 商品名称下拉：渲染 UMS 候选商品（点击后补录入库并选中生成）
+function renderUmsResultDropdown(items) {
+    if (!dom.productDropdown) return;
+    const keyword = (dom.productNameInput.value || '').trim();
+    dom.productDropdown.innerHTML = items.map((p, index) => `
+        <div class="product-dropdown-item barcode-item ums-result-item" style="animation-delay: ${index * 0.05}s">
+            <div class="barcode-item-top">
+                <span class="barcode-item-barcode">${highlightKeyword(p.barcode, keyword)}</span>
+                <span class="ums-result-tag">UMS</span>
+            </div>
+            <div class="barcode-item-name">${highlightKeyword(p.name, keyword)} · ${p.code}</div>
+        </div>
+    `).join('');
+    dom.productDropdown.style.display = 'block';
+
+    dom.productDropdown.querySelectorAll('.ums-result-item').forEach((item, index) => {
+        item.addEventListener('mousedown', e => e.preventDefault());
+        item.addEventListener('click', () => importAndSelectUms(items[index]));
+    });
+}
+
+// 商品名称下拉：把 UMS 候选商品补录入库，成功后选中并生成
+function importAndSelectUms(product) {
+    dom.productDropdown.style.display = 'none';
+    fetch(API_BASE + '/products/ums-fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: product.barcode })
+    })
+        .then(response => response.json())
+        .then(res => {
+            if (res && res.found && res.product) {
+                showToast('已从盒马UMS获取并保存商品', 'success');
+                selectProduct(res.product.code, res.product.barcode, res.product.name);
+            } else {
+                showToast((res && res.message) || '补录失败', 'error');
+            }
+        })
+        .catch(error => {
+            showToast('补录失败：' + error.message, 'error');
+        });
 }
 
 // 选择商品后填充信息并生成条码
@@ -129,13 +216,16 @@ function searchByBarcodeFromAPI(keyword) {
 function showBarcodeDropdown(products) {
     if (!dom.barcodeDropdown) return;
 
-    if (products.length === 0) {
+    const keyword = dom.codeInput.value.trim();
+    const canFetchUms = /^\d+$/.test(keyword);
+
+    // 本地无匹配且输入非纯数字时：不展示下拉
+    if (products.length === 0 && !canFetchUms) {
         dom.barcodeDropdown.innerHTML = '';
         dom.barcodeDropdown.style.display = 'none';
         return;
     }
 
-    const keyword = dom.codeInput.value.trim();
     let html = '';
     products.forEach((product, index) => {
         html += `
@@ -149,11 +239,25 @@ function showBarcodeDropdown(products) {
         `;
     });
 
+    // 本地无匹配且输入为纯数字：追加「尝试从盒马UMS获取」入口
+    if (products.length === 0 && canFetchUms) {
+        html += `
+            <div class="product-dropdown-item ums-dropdown-item" data-ums-input="${keyword}">
+                <span class="ums-dropdown-text">本地未找到，尝试从盒马UMS获取</span>
+            </div>
+        `;
+    }
+
     dom.barcodeDropdown.innerHTML = html;
     dom.barcodeDropdown.style.display = 'block';
 
     dom.barcodeDropdown.querySelectorAll('.product-dropdown-item').forEach(item => {
         item.addEventListener('click', function() {
+            const umsInput = this.getAttribute('data-ums-input');
+            if (umsInput) {
+                fetchProductFromUmsDropdown(umsInput, this);
+                return;
+            }
             const barcode = this.getAttribute('data-barcode');
             const name = this.getAttribute('data-name');
             const code = this.getAttribute('data-code');
@@ -168,6 +272,38 @@ function showBarcodeDropdown(products) {
             generateBarcode();
         });
     });
+}
+
+// 通过条码下拉菜单从盒马 UMS 拉取商品（后端会写入商品库），成功后填充输入并生成
+function fetchProductFromUmsDropdown(input, itemEl) {
+    if (itemEl) {
+        itemEl.classList.add('loading');
+        itemEl.querySelector('.ums-dropdown-text').textContent = '正在获取...';
+    }
+    dom.barcodeDropdown.style.display = 'none';
+    fetch(API_BASE + '/products/ums-fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: input })
+    })
+        .then(response => response.json())
+        .then(res => {
+            if (res && res.found && res.product) {
+                dom.codeInput.value = res.product.barcode || input;
+                if (dom.productNameInput) {
+                    dom.productNameInput.value = res.product.name || '';
+                    updateProductNameInputClearBtn();
+                }
+                updateInputClearBtn();
+                showToast('已从盒马UMS获取并保存商品', 'success');
+                generateBarcode();
+            } else {
+                showToast((res && res.message) || '未获取到商品', 'error');
+            }
+        })
+        .catch(error => {
+            showToast('获取失败：' + error.message, 'error');
+        });
 }
 
 // 更新商品名称输入框清空按钮状态

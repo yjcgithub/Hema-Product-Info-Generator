@@ -218,7 +218,8 @@ Hema-Product-Info-Generator/
 | GET | `/{store}/export` | — | 全量 JSON 附件（无鉴权，见 §10） |
 | POST | `/{store}/reload` | — | 重新从磁盘加载（无鉴权，见 §10） |
 | POST | `/{store}`、`PUT/DELETE /:barcode` | ✓ | 新增/更新/删除（写前节流快照） |
-| POST | `/api/products/ums-fetch` | — | **仅普通商品**：本地查不到时从盒马 UMS 拉取并入库 `{input}`（公开，输入须纯数字，见 §5.8） |
+| POST | `/api/products/ums-fetch` | — | **仅普通商品**：本地查不到时从盒马 UMS 拉取并入库 `{input}`（公开，输入须纯数字，IP 限流 1 次/5 秒，见 §5.8） |
+| GET | `/api/products/ums-search` | — | 盒马 UMS 文本/条码检索，返回候选列表 `{items}`（公开，仅读不写库，IP 限流 1 次/5 秒，见 §5.8） |
 | GET | `/api/products/ums-records` | ✓ | UMS 补录记录（分页 + 关键词，见 §5.8） |
 | POST | `/{store}/import` | ✓ | `{data, mode: full\|incremental}`（full=替换、incremental=合并） |
 | GET/POST | `/{store}/blacklist`、`DELETE /:key` | ✓ | 导入黑名单管理 |
@@ -275,11 +276,12 @@ Hema-Product-Info-Generator/
 
 **用途**：本地商品库查不到时，按条码/编码去盒马 UMS 拉取商品并写入 `products` 表，避免手工录入。
 
-- **触发条件**：前端仅在「未找到匹配的商品信息」且输入为**纯数字**时展示「尝试从盒马UMS获取」按钮，点击才请求；`tm.html`（app.js）与 `zcode.html`（zcode.js）两处均已接入。
-- **接口**：`POST /api/products/ums-fetch`，body `{input}`（纯数字，否则 400）。公开接口（生成页无需登录）。
+- **触发条件**：前端在三种场景下提供入口：①「未找到匹配的商品信息」且输入为**纯数字**时展示「尝试从盒马UMS获取」按钮（`tm.html` app.js 与 `zcode.html` zcode.js）；②`tm.html` 条码输入框下拉在**本地无匹配且输入为纯数字**时追加「本地未找到，尝试从盒马UMS获取」入口（`fetchProductFromUmsDropdown`），点击直接补录并回填、生成；③`tm.html` 商品名称输入框下拉在**本地无匹配且有关键词**时追加同类入口（`renderProductUmsEntry`），点击后调用 `GET /api/products/ums-search` 做**名称文本检索**，把候选商品（最多 20 条，带 `UMS` 标识）列在同一下拉中，选中某条（`importAndSelectUms`）再走 `ums-fetch` 补录入库并选中生成。
+- **接口**：`POST /api/products/ums-fetch`，body `{input}`（纯数字，否则 400），命中则写库；`GET /api/products/ums-search?keyword=&limit=`，只读检索、不写库，返回 `{success, found, items}`。均为公开接口（生成页无需登录）。
+- **IP 限流**：上述两个接口各自限流（`umsRateLimited` 按 `接口:IP` 分桶，`umsRateMap` 记录时间戳，>5000 条时清理过期项），同一 IP 对**每个接口**每 5 秒最多 1 次，超出返回 `429 {message}`。分桶可避免「先 ums-search 再 ums-fetch」的正常补录流程被互相挤掉。
 - **流程**：先查本地 → 命中直接返回（`saved:false`，不打外部接口）→ 未命中则调 UMS → 拿到 `{barcode, code, name}` → 节流快照 + 写入 SQLite → 再查本地返回统一结构 `{success, found, saved, product, relatedBarcodes, type}`（与 `/query` 同构，前端可直接复用渲染逻辑）。
 - **cookie**：`UMS_COOKIE_URL` 返回 `{cookie:"..."}`；**必须原样（URL 编码形式）放入 Cookie 头，不能 `decodeURIComponent`**，否则 UMS 返回登录页 HTML。cookie 内存缓存，请求失败或返回非 JSON 时判定失效，清缓存并强制刷新重试一次。
-- **上游**：`UMS_ITEM_URL?searchValue=<值>` → `{code, info:[{barcode, code, name, ...}], success, total}`。注意 `total` 不可靠（示例中 total=0 但 info 有 1 条），以 `info.length` 判空。
+- **上游**：`UMS_ITEM_URL?searchValue=<值>` → `{code, info:[{barcode, code, name, ...}], success, total}`。`searchValue` 支持条码、编码与**名称文本**（如「盒马 番茄乌梅干 128g」）；文本检索可返回多条（实测「番茄」→ 20 条）。注意 `total` 不可靠（示例中 total=0 但 info 有 1 条），一律以 `info.length` 判空；`hema-ums.js` 的 `requestItems()` 会过滤掉缺 `barcode/code/name` 的条目。
 - **已有商品名可能与 UMS 不同**：本地已有该条码时不覆盖（走 `saved:false` 分支），仅在本地缺失时补录。
 - **补录记录**：每次「获取成功」与「获取失败」都写入 `ums_records` 表（`time / input / status / barcode / code / name / message / ip`）；本地已存在、未请求 UMS 的情况**不记录**。读取接口 `GET /api/products/ums-records`（鉴权，`?page=&pageSize=&keyword=`，关键词对 输入值/条码/编码/名称/说明 做 LIKE 匹配并对 `%` `_` 转义），按 `id DESC` 返回。数据管理页 `data-management.html` 底部「UMS 补录记录」区块展示，登录后自动加载；该区块**仅在「普通商品（products）」数据集下显示**，切换到「散称商品（products-s）」时由 `applyUmsVisibility()` 隐藏并跳过加载（UMS 补录只写入 `products`）。
 
@@ -414,7 +416,7 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 3. **`express.static(__dirname)` 兜底暴露后端文件（迁移后风险升高）**：`__dirname` 现为 `backend/`，故 `/data.db`（**全量业务数据**）、`/db.js`、`/products.json`、`/stats.json`、`/logs/*.log`、`/node_modules` 等均可直接访问（`.env` 因 dotfile 规则不可下载）。仅 `/snapshots` 被拦截。**建议优先处理**：改为白名单静态目录，或对 `.db/.db-wal/.db-shm/.json/.log/.js` 追加拦截。
 4. **登录实现重复**：app.js / zcode.js / stats.js / data-management.js 各自实现登录弹窗与 token 存取，建议下沉到 common.js 统一。
 5. **stats.json 仍持久化全量 `visitors.ids` 与按日 visitors 数组**：虽 API 已不回传 ids，体积仍随用户增长；建议改为计数 + 低频抽样或按日 Set 落地即淘汰。
-6. **`POST /api/products/ums-fetch` 无鉴权且会写库**：为让生成页（未登录）可用而设计为公开接口，写入内容受限于盒马 UMS 返回值（不可注入任意数据），但仍可被外部反复调用触发入库与外部请求；若暴露公网，建议加 IP 限流（如 1 次/2s）或改为登录后可用。
+6. **`POST /api/products/ums-fetch`（及 `GET /api/products/ums-search`）无鉴权**：为让生成页（未登录）可用而设计为公开接口，写入内容受限于盒马 UMS 返回值（不可注入任意数据）。已对两者加**同 IP 每 5 秒 1 次**的限流（超出 429），可缓解外部反复调用；如需更强保护，可改为登录后可用或叠加更细粒度的配额。
 7. **`ADMIN_PASSWORD` 默认兜底生效**：`|| '030209'` 写法导致即使 env 显式置空，明文兜底仍启用；建议默认改空字符串并依赖哈希。
 8. **公告图片同步写** `fs.writeFileSync`：单张 ≤5MB 同步写会短暂阻塞事件循环；可改异步写 + 上传限速。
 9. **版本号仍有残留不一致**：前端各页（tm 页眉、weight/time 页脚）已统一为 **V5.8**；但 `backend/package.json` 的 `version` 仍为 1.0.0、`main` 指向浏览器脚本 api-debug.js（已随前端移入 `frontend/`），建议一并对齐。

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -2567,6 +2567,37 @@ function recordUmsLog(req, entry) {
   }
 }
 
+// UMS 接口 IP 限流：每个接口同一 IP 每 5 秒最多 1 次（外部接口调用 + 写库保护）
+// 按接口分桶，避免「先 ums-search 再 ums-fetch」的正常流程被互相挤掉
+const UMS_RATE_WINDOW_MS = 5000;
+const umsRateMap = new Map();
+function umsRateRetrySeconds(req, scope) {
+  const key = scope + ':' + (getClientIp(req) || 'unknown');
+  const now = Date.now();
+  const last = umsRateMap.get(key) || 0;
+  const elapsed = now - last;
+  if (last && elapsed < UMS_RATE_WINDOW_MS) {
+    return Math.ceil((UMS_RATE_WINDOW_MS - elapsed) / 1000);
+  }
+  umsRateMap.set(key, now);
+  // 简单清理，避免长期运行内存增长
+  if (umsRateMap.size > 5000) {
+    for (const [k, ts] of umsRateMap) {
+      if (now - ts >= UMS_RATE_WINDOW_MS) umsRateMap.delete(k);
+    }
+  }
+  return 0;
+}
+// 命中限流时直接响应 429 并返回 true
+function umsRateLimited(req, res, scope) {
+  const retry = umsRateRetrySeconds(req, scope);
+  if (retry > 0) {
+    res.status(429).json({ success: false, message: `操作过于频繁，请 ${retry} 秒后重试` });
+    return true;
+  }
+  return false;
+}
+
 // 本地库查不到商品时，尝试从盒马 UMS 拉取并写入商品库
 // 公开接口：输入必须是纯数字（前端仅在「未找到匹配的商品信息 + 纯数字」时展示入口）
 app.post('/api/products/ums-fetch', async (req, res) => {
@@ -2574,6 +2605,7 @@ app.post('/api/products/ums-fetch', async (req, res) => {
   if (!/^\d+$/.test(input)) {
     return res.status(400).json({ success: false, message: '请输入纯数字的商品条码或编码' });
   }
+  if (umsRateLimited(req, res, 'fetch')) return;
 
   // 已存在则直接返回，不请求外部接口（不计入补录记录）
   const existing = productsStore.query(input);
@@ -2608,6 +2640,21 @@ app.post('/api/products/ums-fetch', async (req, res) => {
     type: 'ums'
   };
   res.json({ success: true, found: true, saved: added.success, ...found });
+});
+
+// 商品名称/条码文本检索盒马 UMS（只读，不写库）：供商品名称下拉列出候选，选中后再走 ums-fetch 补录
+app.get('/api/products/ums-search', async (req, res) => {
+  const keyword = String(req.query.keyword || '').trim();
+  if (!keyword) {
+    return res.status(400).json({ success: false, message: '请输入搜索关键词' });
+  }
+  if (umsRateLimited(req, res, 'search')) return;
+
+  const result = await ums.searchItems(keyword, req.query.limit);
+  if (!result.ok) {
+    return res.json({ success: true, found: false, items: [], message: result.message });
+  }
+  res.json({ success: true, found: true, items: result.items });
 });
 
 // UMS 补录记录（鉴权）：分页 + 关键词搜索
@@ -2741,6 +2788,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  GET    /api/products/export       - 导出 JSON 文件`);
   console.log(`  POST   /api/products/reload       - 从文件重新加载数据`);
   console.log(`  POST   /api/products/ums-fetch    - 本地查不到时从盒马 UMS 拉取并入库 {input}（公开，纯数字）`);
+  console.log(`  GET    /api/products/ums-search   - 盒马 UMS 文本检索，返回候选列表（公开，?keyword=&limit=）`);
   console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);

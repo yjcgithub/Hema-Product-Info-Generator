@@ -10,7 +10,7 @@
 - **码生成**：标准条码、重量条码、时间条码、折扣码（Z 码）；每条记录支持**条码 / 二维码**双格式切换（偏好本地记忆）。
 - **扫码输入**：浏览器摄像头扫码（ZXing）。
 - **商品数据管理**：普通 / 散称两套数据集，支持增删改查、搜索分页、导入导出（JSON / Excel / CSV）、快照回滚。
-- **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
+- **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；条码框下拉与商品名称框下拉（支持名称文本检索）也提供入口，选中候选即补录入库。补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
 - **导入黑名单**：条码 / 编码精确匹配、名称模糊匹配；命中项在**增量合并**时跳过（全量替换时忽略黑名单）。
 - **公告系统**：多公告，支持顶部横幅与强提醒弹窗，可上传图片。
 - **统计与日志**：使用量看板，访问 / 操作 / 错误三类日志按天轮转并可检索。
@@ -80,6 +80,8 @@ http://localhost:3000/tm.html
 ```
 
 > 说明：`server.js` 除 API 与 `backend/` 静态兜底外，还会挂载上一级目录的 `frontend/`（本地开发/单机部署方便，同源调用 `/api` 无需跨域）。生产环境仍推荐由 Web 服务器（nginx / 1Panel 等）把前端域名指向 `frontend/` 目录，独立部署；此时若服务器上没有 `frontend/`，该挂载会自动失效。
+>
+> ⚠️ **本地调试注意**：版本号（缓存失效依据）由 `FRONTEND_URL` 抓取**远端**前端文件计算（见「部署要点」），因此直接修改本地 `frontend/` 下的 js/css **不会**改变版本号，页面自带的「发现新版本」提示也不会触发。调试时请在浏览器按 **Ctrl+Shift+R** 强制刷新，绕过前端资源的强缓存（`Cache-Control: immutable`）。
 
 ## 环境变量（`backend/.env`）
 
@@ -124,7 +126,8 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/stats` | 统计总览 |
 | GET | `/api/logs` | 日志查询（鉴权） |
 | GET | `/api/products`、`/api/products-s` | `/list` `/query` `/search` `/export` `/import` `/blacklist` `/snapshots` 等 |
-| POST | `/api/products/ums-fetch` | 本地查不到时从盒马 UMS 拉取并入库（公开，`{input}` 须纯数字） |
+| POST | `/api/products/ums-fetch` | 本地查不到时从盒马 UMS 拉取并入库（公开，`{input}` 须纯数字；IP 限流 1 次/5 秒） |
+| GET | `/api/products/ums-search` | 盒马 UMS 文本检索，返回候选商品列表（公开，`?keyword=&limit=`；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-records` | UMS 补录记录（鉴权，`?page=&pageSize=&keyword=`） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
@@ -145,4 +148,4 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 
 - 前端：`https://tm.yjmc.xyz` → 指向 `frontend/` 目录
 - 后端：`https://api.yjmc.xyz/api` → `cd backend && node server.js`
-- 版本检测通过 `FRONTEND_URL` 抓取远端前端文件计算哈希，变更后经 SSE 推送给在线用户
+- 版本检测通过 `FRONTEND_URL` 抓取远端前端文件计算哈希（未配置或抓取失败时回退本地 `frontend/` 文件），变更后经 SSE 推送给在线用户；本地开发改前端时版本号不变，需手动强刷（见「快速开始」）

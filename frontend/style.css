@@ -1,4 +1,4 @@
-﻿﻿/* --- 全局变量 --- */
+﻿/* --- 全局变量 --- */
 :root {
     --primary-gradient: linear-gradient(135deg, #42A2FD 0%, #1e3a8a 100%);
     --bg-color: #f0f2f5;
@@ -192,6 +192,36 @@ body {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* 条码下拉：本地无匹配时的盒马 UMS 获取入口 */
+.product-dropdown-item.ums-dropdown-item {
+    justify-content: center;
+    color: #15b1fe;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 11px 16px;
+}
+
+.product-dropdown-item.ums-dropdown-item:hover {
+    background-color: #f0faff;
+}
+
+.product-dropdown-item.ums-dropdown-item.loading {
+    color: #999;
+    cursor: default;
+}
+
+/* 商品名称下拉：UMS 候选结果的标识 */
+.ums-result-tag {
+    flex-shrink: 0;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0 6px;
+    border-radius: 8px;
+    color: #15b1fe;
+    background: #eaf7ff;
+    border: 1px solid #cceaff;
 }
 
 input[type="text"] {
