@@ -169,6 +169,7 @@ button {
 .data-table .col-barcode { font-family: monospace; font-weight: 500; }
 .data-table .col-code { font-family: monospace; color: #f18b38; font-size: 13px; }
 .data-table .col-name { color: #333; }
+.data-table .col-dept { color: #666; white-space: nowrap; }
 .data-table .col-actions { text-align: right; white-space: nowrap; }
 .empty-tip { text-align: center; color: #999; font-size: 14px; padding: 30px 0; }
 

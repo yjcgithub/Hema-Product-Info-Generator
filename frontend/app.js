@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
@@ -16,6 +16,7 @@ const dom = {
     barcodeCaption: document.getElementById('barcodeCaption'),
     productInfo: document.getElementById('productInfo'),
     barcodeSourceBtn: document.getElementById('barcodeSourceBtn'),
+    stockQueryBtn: document.getElementById('stockQueryBtn'),
     historyList: document.getElementById('historyList'),
     productNameInput: document.getElementById('productNameInput'),
     productClearBtn: document.getElementById('productClearBtn'),
@@ -459,6 +460,7 @@ function generateBarcode(skipZEditor) {
 
     if (!skipZEditor && isZCode(code)) {
         if (dom.barcodeSourceBtn) dom.barcodeSourceBtn.style.display = 'none';
+        hideStockQueryButton();
         showZCodeEditor(code);
         return;
     }
@@ -521,55 +523,153 @@ function displayProductInfo(result, inputCode) {
                 <span class="product-value product-name">${result.product.name}</span>
             </div>
         `;
+        setStockQueryButton(result);
     } else {
-        renderProductNotFound(inputCode);
+        renderProductNotFound();
     }
 }
 
-// 未匹配到商品：输入为纯数字时，额外提供「尝试从盒马UMS获取」入口
-function renderProductNotFound(inputCode) {
-    const input = String(inputCode == null ? '' : inputCode).trim();
-    const canFetch = /^\d+$/.test(input);
-    dom.productInfo.innerHTML = `
-        <div class="product-not-found">未找到匹配的商品信息</div>
-        ${canFetch ? '<div class="ums-fetch-wrap"><button type="button" class="ums-fetch-btn">尝试从盒马UMS获取</button></div>' : ''}
-    `;
-    const btn = dom.productInfo.querySelector('.ums-fetch-btn');
-    if (btn) btn.addEventListener('click', () => fetchProductFromUms(input, btn));
+// 库存查询按钮（位于「用商品编码/条码生成」按钮右侧）：有商品时显示并绑定当前商品
+function setStockQueryButton(result) {
+    const btn = dom.stockQueryBtn;
+    if (!btn) return;
+    if (!result || !result.product) {
+        hideStockQueryButton();
+        return;
+    }
+    btn.style.display = '';
+    btn.onclick = () => openStockQueryModal(result.product, result.relatedBarcodes);
 }
 
-// 调用后端从盒马 UMS 拉取商品（后端会写入商品库），成功后刷新展示
-function fetchProductFromUms(input, btn) {
-    btn.disabled = true;
-    btn.textContent = '正在获取...';
-    fetch(API_BASE + '/products/ums-fetch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: input })
-    })
+function hideStockQueryButton() {
+    const btn = dom.stockQueryBtn;
+    if (!btn) return;
+    btn.style.display = 'none';
+    btn.onclick = null;
+}
+
+// ====== 库存查询：条码区「库存查询」按钮 → 弹窗展示 ======
+// 数据来源：后端 GET /api/products/ums-stock?input=<商品编码或条码>
+function openStockQueryModal(product, relatedBarcodes) {
+    const p = product || {};
+    const code = String(p.code == null ? '' : p.code).trim();
+    const relatedList = Array.isArray(relatedBarcodes)
+        ? relatedBarcodes.map(x => String((x && x.barcode) || x || '').trim()).filter(Boolean)
+        : [];
+    const barcode = String(p.barcode || relatedList[0] || '').trim();
+    // 顶部「商品条码」最多显示 2 个（本商品条码优先，其次同编码的关联条码）
+    const shownBarcodes = [];
+    [barcode].concat(relatedList).forEach(b => {
+        if (b && shownBarcodes.indexOf(b) < 0 && shownBarcodes.length < 2) shownBarcodes.push(b);
+    });
+    const name = String(p.name == null ? '' : p.name).trim();
+    const deptName = String(p.deptName == null ? '' : p.deptName).trim();
+    const query = code || barcode;
+    if (!query) {
+        showToast('缺少商品编码/条码，无法查询库存', 'error');
+        return;
+    }
+    if (document.getElementById('__stockModal__')) return;
+
+    const overlay = document.createElement('div');
+    overlay.id = '__stockModal__';
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal stock-modal">
+            <h3>库存查询</h3>
+            <div class="modal-body">
+                <div class="stock-product">
+                    ${code ? `<div class="product-item"><span class="product-label">商品编码：</span><span class="product-value product-code">${escapeHtml(code)}</span></div>` : ''}
+                    ${shownBarcodes.length ? `<div class="product-item"><span class="product-label">商品条码：</span><span class="product-value product-barcode">${escapeHtml(shownBarcodes.join(', '))}</span></div>` : ''}
+                    ${name ? `<div class="product-item"><span class="product-label">商品名称：</span><span class="product-value product-name">${escapeHtml(name)}</span></div>` : ''}
+                </div>
+                <div class="stock-result">正在查询…</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-modal btn-cancel">关闭</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const onEsc = e => { if (e.key === 'Escape') close(); };
+    function close() {
+        document.removeEventListener('keydown', onEsc);
+        overlay.remove();
+    }
+    overlay.querySelector('.btn-cancel').addEventListener('click', close);
+    overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', onEsc);
+
+    const resultBox = overlay.querySelector('.stock-result');
+    fetch(API_BASE + '/products/ums-stock?input=' + encodeURIComponent(query))
         .then(response => response.json())
-        .then(res => {
-            if (res && res.found && res.product) {
-                const result = {
-                    type: res.type,
-                    product: res.product,
-                    relatedBarcodes: (res.relatedBarcodes || []).map(bc => ({ barcode: bc }))
-                };
-                displayProductInfo(result);
-                noteGenContext(input, result);
-                addToHistory(input, result.product, result.relatedBarcodes);
-                showToast('已从盒马UMS获取并保存商品', 'success');
-            } else {
-                btn.disabled = false;
-                btn.textContent = '尝试从盒马UMS获取';
-                showToast((res && res.message) || '未获取到商品', 'error');
-            }
-        })
+        .then(res => renderStockResult(resultBox, res, deptName))
         .catch(error => {
-            btn.disabled = false;
-            btn.textContent = '尝试从盒马UMS获取';
-            showToast('获取失败：' + error.message, 'error');
+            resultBox.innerHTML = '<div class="stock-empty">查询失败：' + escapeHtml(error.message || '网络异常') + '</div>';
         });
+}
+
+// 渲染库存结果：{success, data:{skuCode, shopCode, departmentCode, isSaleList[], noSaleList[]}}
+// 每行字段：locType / locCode / realStockQty / allocateStockQty / realAvailableStock
+// deptName：商品库里维护的部门名（有值时优先展示，接口只返回 departmentCode）
+function renderStockResult(box, res, deptName) {
+    if (!box) return;
+    if (!res || res.success === false) {
+        box.innerHTML = stockEmpty((res && res.message) || '查询失败');
+        return;
+    }
+    if (!res.found) {
+        box.innerHTML = stockEmpty(res.message || '暂无库存数据');
+        return;
+    }
+    const data = (res.stock && res.stock.data) || {};
+    const saleList = Array.isArray(data.isSaleList) ? data.isSaleList : [];
+    const noSaleList = Array.isArray(data.noSaleList) ? data.noSaleList : [];
+    if (saleList.length === 0 && noSaleList.length === 0) {
+        box.innerHTML = stockEmpty('该商品暂无库存数据');
+        return;
+    }
+    const deptLabel = String(deptName || '').trim() || (data.departmentCode ? String(data.departmentCode) : '');
+    const meta = [
+        data.shopCode ? '门店 ' + data.shopCode : '',
+        deptLabel ? '部门 ' + deptLabel : ''
+    ].filter(Boolean).join(' · ');
+    box.innerHTML =
+        (meta ? '<div class="stock-meta">' + escapeHtml(meta) + '</div>' : '') +
+        stockTable('可售库位', saleList) +
+        stockTable('不可售库位', noSaleList);
+}
+
+function stockEmpty(text) {
+    return '<div class="stock-empty">' + escapeHtml(text) + '</div>';
+}
+
+// 单张库存表
+function stockTable(title, list) {
+    const head = '<thead><tr><th>库位类型</th><th>库位</th><th>实物库存</th><th>占用</th><th>可用库存</th></tr></thead>';
+    const arr = Array.isArray(list) ? list.slice() : [];
+    // 接口把「汇总」合计行放在数组首位，这里挪到表格最下方
+    const sumIdx = arr.findIndex(it => it && String(it.locType || '').trim() === '汇总');
+    if (sumIdx >= 0) arr.push(arr.splice(sumIdx, 1)[0]);
+    const rows = arr.map(it => '<tr>' +
+        '<td>' + escapeHtml(it.locType == null ? '' : it.locType) + '</td>' +
+        '<td>' + escapeHtml(it.locCode == null ? '' : it.locCode) + '</td>' +
+        '<td class="num">' + escapeHtml(it.realStockQty == null ? '' : it.realStockQty) + '</td>' +
+        '<td class="num">' + escapeHtml(it.allocateStockQty == null ? '' : it.allocateStockQty) + '</td>' +
+        '<td class="num">' + escapeHtml(it.realAvailableStock == null ? '' : it.realAvailableStock) + '</td>' +
+        '</tr>').join('');
+    return '<div class="stock-group">' +
+        '<div class="stock-group-title">' + escapeHtml(title) + '（' + (list ? list.length : 0) + '）</div>' +
+        '<div class="stock-table-wrap"><table class="stock-table">' + head + '<tbody>' +
+        (rows || '<tr><td colspan="5" class="stock-table-empty">暂无数据</td></tr>') +
+        '</tbody></table></div></div>';
+}
+
+// 未匹配到商品
+function renderProductNotFound() {
+    dom.productInfo.innerHTML = '<div class="product-not-found">未找到匹配的商品信息</div>';
+    hideStockQueryButton();
 }
 
 // 条码生成内容切换：'barcode' 用商品条码（输入内容）生成 | 'code' 用商品编码生成（偏好记忆）
@@ -592,6 +692,7 @@ function applyBarcodeSource() {
     if (!dom.barcodeSourceBtn) return;
     if (!lastGenContext || !lastGenContext.result || !lastGenContext.result.product) {
         dom.barcodeSourceBtn.style.display = 'none';
+        hideStockQueryButton();
         return;
     }
     const product = lastGenContext.result.product;
@@ -886,6 +987,7 @@ function restoreFromHistory(code, item) {
 
     if (isZCode(code)) {
         if (dom.barcodeSourceBtn) dom.barcodeSourceBtn.style.display = 'none';
+        hideStockQueryButton();
         showZCodeEditor(code);
         return;
     }

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -99,6 +99,14 @@
                 </div>
                 <div class="metric-value" id="barcodeQueries">-</div>
                 <div class="metric-trend">条码/编码搜索</div>
+            </div>
+            <div class="metric-card metric-indigo">
+                <div class="metric-top">
+                    <span class="metric-label">库存查询</span>
+                    <div class="metric-icon">📦</div>
+                </div>
+                <div class="metric-value" id="stockQueries">-</div>
+                <div class="metric-trend">实时库存查询次数</div>
             </div>
             <div class="metric-card metric-orange">
                 <div class="metric-top">
@@ -238,12 +246,13 @@
                                 <th class="col-num">访客数</th>
                                 <th class="col-num">API 请求</th>
                                 <th class="col-num">条码查询</th>
+                                <th class="col-num">库存查询</th>
                                 <th class="col-num">条码生成</th>
                                 <th class="col-num">错误数</th>
                             </tr>
                         </thead>
                         <tbody id="dailyTable">
-                            <tr><td colspan="7" class="empty-tip">加载中...</td></tr>
+                            <tr><td colspan="8" class="empty-tip">加载中...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -411,6 +420,13 @@
                             <span class="reset-option-main">
                                 <span class="reset-option-title">条码查询统计</span>
                                 <span class="reset-option-desc">条码查询总次数与每日条码查询</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="stock_queries" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">库存查询统计</span>
+                                <span class="reset-option-desc">库存查询总次数与每日库存查询</span>
                             </span>
                         </label>
                         <label class="reset-option">

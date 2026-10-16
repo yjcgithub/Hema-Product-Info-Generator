@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -73,6 +73,7 @@ const dom = {
     addBarcode: document.getElementById('addBarcode'),
     addCode: document.getElementById('addCode'),
     addName: document.getElementById('addName'),
+    addDeptName: document.getElementById('addDeptName'),
     addBtn: document.getElementById('addBtn'),
     fileInput: document.getElementById('fileInput'),
     pasteInput: document.getElementById('pasteInput'),
@@ -547,13 +548,13 @@ function loadList() {
         renderPagination(data);
         loadCount();
     }).catch(err => {
-        dom.listBody.innerHTML = '<tr><td colspan="4" class="empty-tip">加载失败: ' + err.message + '</td></tr>';
+        dom.listBody.innerHTML = '<tr><td colspan="5" class="empty-tip">加载失败: ' + err.message + '</td></tr>';
     });
 }
 
 function renderList(data) {
     if (!data.data || data.data.length === 0) {
-        dom.listBody.innerHTML = '<tr><td colspan="4" class="empty-tip">暂无数据</td></tr>';
+        dom.listBody.innerHTML = '<tr><td colspan="5" class="empty-tip">暂无数据</td></tr>';
         return;
     }
     let html = '';
@@ -561,10 +562,12 @@ function renderList(data) {
         const barcode = escapeHtml(item.barcode);
         const code = escapeHtml(item.code);
         const name = escapeHtml(item.name);
+        const deptName = escapeHtml(item.deptName || '');
         html += '<tr data-barcode="' + barcode + '">' +
             '<td class="col-barcode">' + barcode + '</td>' +
             '<td class="col-code">' + code + '</td>' +
             '<td class="col-name">' + name + '</td>' +
+            '<td class="col-dept">' + deptName + '</td>' +
             '<td class="col-actions">' +
                 '<button class="btn-primary btn-sm btn-edit" data-barcode="' + barcode + '">编辑</button> ' +
                 '<button class="btn-danger btn-sm" data-barcode="' + barcode + '">删除</button> ' +
@@ -610,15 +613,18 @@ function startEdit(barcode) {
     const barcodeCell = row.querySelector('.col-barcode');
     const codeCell = row.querySelector('.col-code');
     const nameCell = row.querySelector('.col-name');
+    const deptCell = row.querySelector('.col-dept');
     const actionsCell = row.querySelector('.col-actions');
 
     const originalBarcode = barcodeCell.textContent.trim();
     const originalCode = codeCell.textContent.trim();
     const originalName = nameCell.textContent.trim();
+    const originalDeptName = deptCell.textContent.trim();
 
     barcodeCell.innerHTML = '<input type="text" class="edit-input edit-barcode" value="' + escapeHtml(originalBarcode) + '" maxlength="30">';
     codeCell.innerHTML = '<input type="text" class="edit-input edit-code" value="' + escapeHtml(originalCode) + '" maxlength="50">';
     nameCell.innerHTML = '<input type="text" class="edit-input edit-name" value="' + escapeHtml(originalName) + '" maxlength="100">';
+    deptCell.innerHTML = '<input type="text" class="edit-input edit-dept" value="' + escapeHtml(originalDeptName) + '" maxlength="50">';
     actionsCell.innerHTML = '<button class="btn-success btn-sm btn-save" data-barcode="' + originalBarcode + '">保存</button> ' +
                            '<button class="btn-warning btn-sm btn-cancel" data-barcode="' + originalBarcode + '">取消</button>';
 
@@ -637,6 +643,7 @@ function saveEdit(originalBarcode, row) {
     const newBarcode = row.querySelector('.edit-barcode').value.trim();
     const newCode = row.querySelector('.edit-code').value.trim();
     const newName = row.querySelector('.edit-name').value.trim();
+    const newDeptName = row.querySelector('.edit-dept').value.trim();
 
     if (!newBarcode || !newCode || !newName) {
         showToast('请填写完整的条码、编码、名称', 'error');
@@ -645,7 +652,7 @@ function saveEdit(originalBarcode, row) {
 
     apiFetch('/' + state.store + '/' + encodeURIComponent(originalBarcode), {
         method: 'PUT',
-        body: { barcode: newBarcode, code: newCode, name: newName },
+        body: { barcode: newBarcode, code: newCode, name: newName, deptName: newDeptName },
         auth: true
     }).then(r => {
         if (!r.ok) {
@@ -683,6 +690,7 @@ function addProduct() {
     const barcode = dom.addBarcode.value.trim();
     const code = dom.addCode.value.trim();
     const name = dom.addName.value.trim();
+    const deptName = dom.addDeptName.value.trim();
 
     if (!barcode || !code || !name) {
         showToast('请填写完整的条码、编码、名称', 'error');
@@ -691,7 +699,7 @@ function addProduct() {
 
     apiFetch('/' + state.store, {
         method: 'POST',
-        body: { barcode, code, name },
+        body: { barcode, code, name, deptName },
         auth: true
     }).then(r => {
         if (!r.ok) {
@@ -708,6 +716,7 @@ function addProduct() {
             dom.addBarcode.value = '';
             dom.addCode.value = '';
             dom.addName.value = '';
+            dom.addDeptName.value = '';
             dom.addBarcode.focus();
             loadList();
         } else {
@@ -808,21 +817,24 @@ function exportExcel() {
             }
             const key = item.code;
             if (!grouped[key]) {
-                grouped[key] = { code: item.code, name: item.name, barcodes: [] };
+                grouped[key] = { code: item.code, name: item.name, deptName: item.deptName || '', barcodes: [] };
                 order.push(key);
             }
+            // 部门：同编码下取首个非空值
+            if (!grouped[key].deptName && item.deptName) grouped[key].deptName = item.deptName;
             if (item.barcode) grouped[key].barcodes.push(item.barcode);
         });
 
-        const headers = ['商品编码', '商品名称', '商品条码'];
+        const headers = ['商品编码', '商品名称', '商品条码', '部门'];
         const rows = order.map(key => [
             grouped[key].code,
             grouped[key].name,
-            grouped[key].barcodes.join(',')
+            grouped[key].barcodes.join(','),
+            grouped[key].deptName
         ]);
 
         const ws = XLSX.utils.aoa_to_sheet([headers].concat(rows));
-        ws['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 30 }];
+        ws['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 30 }, { wch: 16 }];
 
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'data');
@@ -896,30 +908,50 @@ function parseWorkbook(wb) {
     return rowsToItems(rows);
 }
 
+// 按表头名识别各字段所在列（中英文、忽略大小写与空格）；识别不到返回 -1
+function resolveColumnIndexes(headerRow) {
+    const cols = { code: -1, name: -1, barcode: -1, deptName: -1 };
+    (headerRow || []).forEach((raw, i) => {
+        const h = String(raw == null ? '' : raw).trim().toLowerCase().replace(/\s+/g, '');
+        if (!h) return;
+        // 部门优先判定，避免「部门名称」被当成商品名称
+        if (cols.deptName < 0 && (h.includes('部门') || h.includes('dept'))) { cols.deptName = i; return; }
+        if (cols.name < 0 && (h.includes('名称') || h.includes('品名') || h === 'name')) { cols.name = i; return; }
+        if (cols.code < 0 && (h.includes('编码') || h === 'code')) { cols.code = i; return; }
+        if (cols.barcode < 0 && (h.includes('条码') || h.includes('barcode'))) { cols.barcode = i; return; }
+    });
+    return cols;
+}
+
 function rowsToItems(rows) {
     if (!rows || rows.length === 0) return { valid: [], invalid: 0 };
     let startIdx = 0;
-    // 检测表头：首行含 code/name/barcode 字样（中英文）则跳过
+    // 列序默认为 A=编码 B=名称 C=条码 D=部门（无表头或表头未识别时使用）
+    const idx = { code: 0, name: 1, barcode: 2, deptName: 3 };
+    // 检测表头：首行含 code/name/barcode/编码/名称/条码/部门 字样则跳过，并按表头名重新定位各列
     const firstRow = rows[0].map(c => String(c).toLowerCase());
-    const headerKeywords = ['code', 'name', 'barcode', '编码', '名称', '条码'];
+    const headerKeywords = ['code', 'name', 'barcode', '编码', '名称', '条码', '部门'];
     if (firstRow.some(c => headerKeywords.some(k => c.includes(k)))) {
         startIdx = 1;
+        const resolved = resolveColumnIndexes(rows[0]);
+        Object.keys(idx).forEach(k => { if (resolved[k] >= 0) idx[k] = resolved[k]; });
     }
     const valid = [];
     let invalid = 0;
     for (let i = startIdx; i < rows.length; i++) {
         const row = rows[i];
-        const code = String(row[0] || '').trim();
-        const name = String(row[1] || '').trim();
-        const barcodeCell = String(row[2] || '').trim();
+        const code = String(row[idx.code] || '').trim();
+        const name = String(row[idx.name] || '').trim();
+        const barcodeCell = String(row[idx.barcode] || '').trim();
+        const deptName = String(row[idx.deptName] || '').trim();   // 部门列可选
         if (!code || !name || !barcodeCell) {
             if (code || name || barcodeCell) invalid++;
             continue;
         }
-        // C 列可能逗号分隔多个 barcode
+        // 条码列可能逗号分隔多个 barcode
         const barcodes = barcodeCell.split(',').map(s => s.trim()).filter(Boolean);
         barcodes.forEach(bc => {
-            valid.push({ barcode: bc, code, name });
+            valid.push({ barcode: bc, code, name, deptName });
         });
     }
     return { valid, invalid };
@@ -937,13 +969,21 @@ function normalizeImportArray(arr) {
             valid.push({
                 barcode: String(item.barcode).trim(),
                 code: String(item.code).trim(),
-                name: String(item.name).trim()
+                name: String(item.name).trim(),
+                deptName: String(item.deptName == null ? '' : item.deptName).trim()
             });
         } else {
             invalid++;
         }
     });
     return { valid, invalid };
+}
+
+// 预览行：有部门时追加「 / 部门」
+function formatPreviewItem(item) {
+    let text = escapeHtml(item.barcode) + ' / ' + escapeHtml(item.code) + ' / ' + escapeHtml(item.name);
+    if (item.deptName) text += ' / ' + escapeHtml(item.deptName);
+    return text;
 }
 
 async function previewImport() {
@@ -1013,7 +1053,7 @@ async function previewImport() {
     } else if (validCount > 0) {
         html += '<div class="preview-line">前3条预览：</div>';
         result.valid.slice(0, 3).forEach(item => {
-            html += '<div class="preview-line">  ' + escapeHtml(item.barcode) + ' / ' + escapeHtml(item.code) + ' / ' + escapeHtml(item.name) + '</div>';
+            html += '<div class="preview-line">  ' + formatPreviewItem(item) + '</div>';
         });
         dom.importBtn.disabled = false;
     } else {
@@ -1817,25 +1857,27 @@ function renderDiffTab() {
     let body = '';
 
     if (tab === 'added') {
-        head = '<tr><th>条码</th><th>编码</th><th>名称</th></tr>';
+        head = '<tr><th>条码</th><th>编码</th><th>名称</th><th>部门</th></tr>';
         if (diff.added.length === 0) {
             body = '<tr><td class="empty-tip">无新增</td></tr>';
         } else {
             body = diff.added.map(item => {
                 return '<tr><td class="col-barcode">' + escapeHtml(item.barcode) + '</td>' +
                     '<td class="col-code">' + escapeHtml(item.code) + '</td>' +
-                    '<td class="col-name">' + escapeHtml(item.name) + '</td></tr>';
+                    '<td class="col-name">' + escapeHtml(item.name) + '</td>' +
+                    '<td class="col-dept">' + escapeHtml(item.deptName || '') + '</td></tr>';
             }).join('');
         }
     } else if (tab === 'removed') {
-        head = '<tr><th>条码</th><th>编码</th><th>名称</th></tr>';
+        head = '<tr><th>条码</th><th>编码</th><th>名称</th><th>部门</th></tr>';
         if (diff.removed.length === 0) {
             body = '<tr><td class="empty-tip">无删除</td></tr>';
         } else {
             body = diff.removed.map(item => {
                 return '<tr><td class="col-barcode">' + escapeHtml(item.barcode) + '</td>' +
                     '<td class="col-code">' + escapeHtml(item.code) + '</td>' +
-                    '<td class="col-name">' + escapeHtml(item.name) + '</td></tr>';
+                    '<td class="col-name">' + escapeHtml(item.name) + '</td>' +
+                    '<td class="col-dept">' + escapeHtml(item.deptName || '') + '</td></tr>';
             }).join('');
         }
     } else if (tab === 'changed') {
@@ -1854,6 +1896,10 @@ function renderDiffTab() {
                     rows.push('<tr><td>名称</td><td class="diff-row-before diff-changed-cell">' + escapeHtml(c.before.name) + '</td>' +
                         '<td class="diff-row-after diff-changed-cell">' + escapeHtml(c.after.name) + '</td></tr>');
                 }
+                if ((c.before.deptName || '') !== (c.after.deptName || '')) {
+                    rows.push('<tr><td>部门</td><td class="diff-row-before diff-changed-cell">' + escapeHtml(c.before.deptName || '') + '</td>' +
+                        '<td class="diff-row-after diff-changed-cell">' + escapeHtml(c.after.deptName || '') + '</td></tr>');
+                }
                 if (c.before.barcode !== c.after.barcode) {
                     rows.push('<tr><td>条码</td><td class="diff-row-before diff-changed-cell">' + escapeHtml(c.before.barcode) + '</td>' +
                         '<td class="diff-row-after diff-changed-cell">' + escapeHtml(c.after.barcode) + '</td></tr>');
@@ -1870,6 +1916,7 @@ function changedFieldCount(c) {
     let n = 0;
     if (c.before.code !== c.after.code) n++;
     if (c.before.name !== c.after.name) n++;
+    if ((c.before.deptName || '') !== (c.after.deptName || '')) n++;
     if (c.before.barcode !== c.after.barcode) n++;
     return n || 1;
 }

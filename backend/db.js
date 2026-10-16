@@ -26,11 +26,12 @@ CREATE TABLE IF NOT EXISTS meta (
 
 -- 商品（保留重复条码：用自增 id 维持原始顺序，读取按 id 升序）
 CREATE TABLE IF NOT EXISTS products (
-  id      INTEGER PRIMARY KEY AUTOINCREMENT,
-  store   TEXT NOT NULL,
-  barcode TEXT NOT NULL,
-  code    TEXT NOT NULL,
-  name    TEXT NOT NULL
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  store    TEXT NOT NULL,
+  barcode  TEXT NOT NULL,
+  code     TEXT NOT NULL,
+  name     TEXT NOT NULL,
+  deptName TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_products_store_id      ON products(store, id);
 CREATE INDEX IF NOT EXISTS idx_products_store_barcode ON products(store, barcode);
@@ -82,6 +83,15 @@ CREATE TABLE IF NOT EXISTS ums_records (
   ip      TEXT NOT NULL DEFAULT ''
 );
 `);
+
+// 迁移：老库的 products 表补 deptName 列（SQLite 的 ADD COLUMN 无 IF NOT EXISTS，先探测）
+{
+  const cols = db.pragma('table_info(products)').map(c => c.name);
+  if (!cols.includes('deptName')) {
+    db.exec("ALTER TABLE products ADD COLUMN deptName TEXT NOT NULL DEFAULT ''");
+    console.log('[db] products 表已新增 deptName 列');
+  }
+}
 
 const getMetaStmt = db.prepare('SELECT v FROM meta WHERE k = ?');
 const setMetaStmt = db.prepare(

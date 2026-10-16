@@ -263,54 +263,13 @@ function renderProductInfo(result, inputCode) {
             '<div class="product-item"><span class="product-label">商品名称：</span>' +
                 '<span class="product-value product-name">' + escapeHtml(result.product.name) + '</span></div>';
     } else {
-        renderProductNotFound(inputCode);
+        renderProductNotFound();
     }
 }
 
-// 未匹配到商品：输入为纯数字时，额外提供「尝试从盒马UMS获取」入口
-function renderProductNotFound(inputCode) {
-    var input = String(inputCode == null ? '' : inputCode).trim();
-    var canFetch = /^\d+$/.test(input);
-    dom.productInfo.innerHTML =
-        '<div class="product-not-found">未找到匹配的商品信息</div>' +
-        (canFetch ? '<div class="ums-fetch-wrap"><button type="button" class="ums-fetch-btn">尝试从盒马UMS获取</button></div>' : '');
-    var btn = dom.productInfo.querySelector('.ums-fetch-btn');
-    if (btn) {
-        btn.addEventListener('click', function() { fetchProductFromUms(input, btn); });
-    }
-}
-
-// 调用后端从盒马 UMS 拉取商品（后端会写入商品库），成功后刷新展示
-function fetchProductFromUms(input, btn) {
-    btn.disabled = true;
-    btn.textContent = '正在获取...';
-    fetch(API_BASE + '/products/ums-fetch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: input })
-    })
-        .then(function(r) { return r.json(); })
-        .then(function(res) {
-            if (res && res.found && res.product) {
-                var result = {
-                    product: res.product,
-                    relatedBarcodes: (res.relatedBarcodes || []).map(function(bc) { return { barcode: bc }; })
-                };
-                renderProductInfo(result);
-                updateProductName();
-                addToSharedHistory(dom.barcodeCaption.textContent || input, result.product, result.relatedBarcodes);
-                showToast('已从盒马UMS获取并保存商品', 'success');
-            } else {
-                btn.disabled = false;
-                btn.textContent = '尝试从盒马UMS获取';
-                showToast((res && res.message) || '未获取到商品', 'error');
-            }
-        })
-        .catch(function(error) {
-            btn.disabled = false;
-            btn.textContent = '尝试从盒马UMS获取';
-            showToast('获取失败：' + error.message, 'error');
-        });
+// 未匹配到商品
+function renderProductNotFound() {
+    dom.productInfo.innerHTML = '<div class="product-not-found">未找到匹配的商品信息</div>';
 }
 
 // 写入与主页共享的本地历史（在主页点击该历史可直接打开编辑，不受登录限制）

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -84,11 +84,12 @@
                                 <th>条码</th>
                                 <th>编码</th>
                                 <th>名称</th>
+                                <th>部门</th>
                                 <th>操作</th>
                             </tr>
                         </thead>
                         <tbody id="listBody">
-                            <tr><td colspan="4" class="empty-tip">加载中...</td></tr>
+                            <tr><td colspan="5" class="empty-tip">加载中...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -114,6 +115,10 @@
                     <label>名称:</label>
                     <input type="text" id="addName" placeholder="商品名称">
                 </div>
+                <div class="info-row">
+                    <label>部门:</label>
+                    <input type="text" id="addDeptName" placeholder="部门名称（可选）">
+                </div>
                 <div class="btn-group">
                     <button class="btn-success" id="addBtn">新增</button>
                 </div>
@@ -135,7 +140,7 @@
                 </div>
                 <div class="info-row">
                     <label>或粘贴文本:</label>
-                    <textarea id="pasteInput" placeholder="支持粘贴 JSON 数组或 CSV 文本&#10;JSON: [{&quot;barcode&quot;:&quot;123&quot;,&quot;code&quot;:&quot;C001&quot;,&quot;name&quot;:&quot;商品&quot;}]&#10;CSV: barcode,name,code（首行表头自动跳过）"></textarea>
+                    <textarea id="pasteInput" placeholder="支持粘贴 JSON 数组或 CSV 文本&#10;JSON: [{&quot;barcode&quot;:&quot;123&quot;,&quot;code&quot;:&quot;C001&quot;,&quot;name&quot;:&quot;商品&quot;,&quot;deptName&quot;:&quot;蔬菜部&quot;}]&#10;CSV/Excel: 首行表头自动识别列（编码/名称/条码/部门，列序任意）；无表头时按 A=编码 B=名称 C=条码 D=部门"></textarea>
                 </div>
                 <div class="btn-group">
                     <button class="btn-primary" id="previewBtn">预览解析</button>

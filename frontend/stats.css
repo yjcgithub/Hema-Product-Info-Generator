@@ -117,7 +117,7 @@ body {
 /* 概览卡片网格 */
 .overview-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(7, 1fr);
     gap: 16px;
     margin-bottom: 20px;
 }
@@ -147,6 +147,7 @@ body {
 .metric-cyan::before { background: linear-gradient(90deg, #13c2c2, #08979c); }
 .metric-green::before { background: linear-gradient(90deg, #52c41a, #389e0d); }
 .metric-purple::before { background: linear-gradient(90deg, #722ed1, #531dab); }
+.metric-indigo::before { background: linear-gradient(90deg, #2f54eb, #1d39c4); }
 .metric-orange::before { background: linear-gradient(90deg, #fa8c16, #d4380d); }
 .metric-red::before { background: linear-gradient(90deg, #ff4d4f, #cf1322); }
 
@@ -177,6 +178,7 @@ body {
 .metric-cyan .metric-value { color: #08979c; }
 .metric-green .metric-value { color: #389e0d; }
 .metric-purple .metric-value { color: #531dab; }
+.metric-indigo .metric-value { color: #1d39c4; }
 .metric-orange .metric-value { color: #d4380d; }
 .metric-red .metric-value { color: #cf1322; }
 .metric-trend {

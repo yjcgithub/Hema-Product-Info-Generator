@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
 const dom = {
     refreshBtn: document.getElementById('refreshBtn'),
     resetBtn: document.getElementById('resetBtn'),
@@ -7,6 +7,7 @@ const dom = {
     todayVisitors: document.getElementById('todayVisitors'),
     apiRequests: document.getElementById('apiRequests'),
     barcodeQueries: document.getElementById('barcodeQueries'),
+    stockQueries: document.getElementById('stockQueries'),
     barcodeGenerated: document.getElementById('barcodeGenerated'),
     errorCount: document.getElementById('errorCount'),
     startTime: document.getElementById('startTime'),
@@ -82,6 +83,7 @@ const countdownEl = document.getElementById('autoRefreshCountdown');
         requests: '访问统计',
         visitors: '累计用户',
         barcode_queries: '条码查询统计',
+        stock_queries: '库存查询统计',
         barcode_generation: '条码生成统计',
         errors: '错误统计',
         data_ops: '数据操作统计'
@@ -548,6 +550,7 @@ function renderStats(s) {
     dom.totalRequests.textContent = s.totalRequests.toLocaleString();
     dom.apiRequests.textContent = s.apiRequests.toLocaleString();
     dom.barcodeQueries.textContent = s.barcodeQueries.toLocaleString();
+    if (dom.stockQueries) dom.stockQueries.textContent = (s.stockQueries || 0).toLocaleString();
     dom.barcodeGenerated.textContent = (s.barcodeGenerated || 0).toLocaleString();
     dom.errorCount.textContent = (s.errors.total || 0).toLocaleString();
 
@@ -751,6 +754,7 @@ function renderDailyTable(dailyStats, dailyVisitors) {
             '<td class="col-num">' + (v.count || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.apiRequests || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.barcodeQueries || 0).toLocaleString() + '</td>' +
+            '<td class="col-num">' + (d.stockQueries || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.barcodeGenerated || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.errors || 0).toLocaleString() + '</td>' +
             '</tr>';
@@ -763,7 +767,7 @@ function renderDailyTable(dailyStats, dailyVisitors) {
 // ====== 渲染每日明细分页（客户端分页） ======
 function renderDailyTablePage() {
     if (dailyRowsCache.length === 0) {
-        dom.dailyTable.innerHTML = '<tr><td colspan="7" class="empty-tip">暂无数据</td></tr>';
+        dom.dailyTable.innerHTML = '<tr><td colspan="8" class="empty-tip">暂无数据</td></tr>';
         if (dom.dailyPagination) dom.dailyPagination.style.display = 'none';
         return;
     }

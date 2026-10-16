@@ -9,7 +9,7 @@
 
 - **码生成**：标准条码、重量条码、时间条码、折扣码（Z 码）；每条记录支持**条码 / 二维码**双格式切换（偏好本地记忆）。
 - **扫码输入**：浏览器摄像头扫码（ZXing）。
-- **商品数据管理**：普通 / 散称两套数据集，支持增删改查、搜索分页、导入导出（JSON / Excel / CSV）、快照回滚。
+- **商品数据管理**：普通 / 散称两套数据集，字段为 条码 / 编码 / 名称 / **部门（`deptName`，可空、手工维护）**，支持增删改查、搜索分页、导入导出（JSON / Excel / CSV）、快照回滚。
 - **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；条码框下拉与商品名称框下拉（支持名称文本检索）也提供入口，选中候选即补录入库。补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
 - **导入黑名单**：条码 / 编码精确匹配、名称模糊匹配；命中项在**增量合并**时跳过（全量替换时忽略黑名单）。
 - **公告系统**：多公告，支持顶部横幅与强提醒弹窗，可上传图片。
@@ -101,6 +101,12 @@ http://localhost:3000/tm.html
 | `DB_FILE` | `data.db` | SQLite 数据库文件名（相对 `backend/`），可用它指向副本以隔离测试 |
 | `UMS_COOKIE_URL` | `https://api.yjmc.xyz/hpe/api/ums/cookie` | 盒马 UMS cookie 接口（返回 `{cookie}`） |
 | `UMS_ITEM_URL` | `https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json` | 盒马 UMS 商品查询接口 |
+| `UMS_STOCK_URL` | `https://fresh-board.hemaos.com/stockoutOrder/findCurrentStocks` | 库存查询接口（`skuCode`+`warehouseCode`+`deptNo`） |
+| `UMS_STOCK_PARAM` | `skuCode` | 库存接口的 sku 参数名 |
+| `UMS_STOCK_WAREHOUSE` | `20005` | 库存接口的 `warehouseCode` |
+| `UMS_STOCK_DEPT` | —（空） | **强制**指定库存接口 `deptNo`；留空则按商品的「部门」字段映射（未维护/未命中 → `540104` 其他部门）。**部门必须与商品实际所属部门一致，否则接口返回 0 条** |
+| `UMS_STOCK_COOKIE` | — | 库存接口 cookie 明文（**可选覆盖**；默认回退 `UMS_COOKIE_URL` 的 cookie，该接口现已返回同时适用于 fresh-board 的会话） |
+| `UMS_STOCK_COOKIE_URL` | — | 库存 cookie 接口（返回 `{cookie,backup}`；**可选**，未配 `UMS_STOCK_COOKIE` 时使用；两者都不配则回退共用 UMS cookie） |
 | `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
 
@@ -128,6 +134,7 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/products`、`/api/products-s` | `/list` `/query` `/search` `/export` `/import` `/blacklist` `/snapshots` 等 |
 | POST | `/api/products/ums-fetch` | 本地查不到时从盒马 UMS 拉取并入库（公开，`{input}` 须纯数字；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-search` | 盒马 UMS 文本检索，返回候选商品列表（公开，`?keyword=&limit=`；IP 限流 1 次/5 秒） |
+| GET | `/api/products/ums-stock` | 盒马 UMS 库存查询，返回库存数据（公开，`?input=`；只读不写库；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-records` | UMS 补录记录（鉴权，`?page=&pageSize=&keyword=`） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。

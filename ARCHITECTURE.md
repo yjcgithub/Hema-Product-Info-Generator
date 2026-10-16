@@ -232,7 +232,7 @@ Hema-Product-Info-Generator/
 
   | 表 | 主键 | 说明 |
   |---|---|---|
-  | `products` | 自增 `id` | 商品，含 `store` 区分普通/散称；**条码不唯一**，以 `id` 升序维持原始行序与重复行语义 |
+  | `products` | 自增 `id` | 商品，含 `store` 区分普通/散称；**条码不唯一**，以 `id` 升序维持原始行序与重复行语义；`deptName`（部门名称，可空）由用户在数据管理页维护，UMS/库存接口均不提供 |
   | `blacklist` | 自增 `id` | 导入黑名单，按 `id` 维持加入顺序 |
   | `barcode_records` | 自增 `id` | 条码生成记录，`id` 越大越新，读取 `ORDER BY id DESC`，上限 5000 |
   | `announcements` | `id` 文本 | 公告，`images` 以 JSON 字符串存储，`order_index` 排序 |
@@ -242,6 +242,7 @@ Hema-Product-Info-Generator/
 - **写路径**：所有业务写操作直接调用 better-sqlite3 预编译语句**同步落库**（`db.transaction()` 包裹批量或全量替换），**不再有防抖写文件**；改内存索引与写库在同一段同步代码内完成，因此响应返回时数据已持久化。
 - **读路径**：**仍走内存索引**（`barcodeIndex / codeIndex / suffixIndex / normCache`），SQLite 只负责持久化与首次导入，查询性能不受影响。
 - **首次导入与回滚**：各 store 的 `load()` 会先检查库内该 `store` 是否为空，为空且对应 JSON 存在时导入（`products.json` / `products_s.json` / `products*-blacklist.json` / `barcode-records.json` / `announcement.json`），并写入 `meta[<store>:lastUpdated]`（取 JSON 的 mtime）。导入后 JSON 文件**保留为回滚备份**，不再被写入。
+- **字段迁移**：`products.deptName` 为后加字段，`db.js` 启动时用 `PRAGMA table_info(products)` 探测、缺列则 `ALTER TABLE products ADD COLUMN deptName TEXT NOT NULL DEFAULT ''`（老库自动补齐，幂等）。写入规则：新增/编辑按表单值；**增量合并仅在导入行带非空 `deptName` 时覆盖**（避免导入清空手工维护值）；全量替换与快照恢复按数据整体覆盖。
 - **仍为 JSON 的文件**：`stats.json`（2s 防抖 + `.tmp` rename 原子写，保存前清理 90 天前的 daily/hourly/visitor 数据）、`snapshots/*.json`（异步写）。
 - **同步写仅剩两处**：快照删除用 `fs.unlinkSync`；公告图片落盘用 `fs.writeFileSync`（外部 uploads 目录，启动时 mkdir）。日志用 stream 追加写。
 - 快照仍为 JSON 文件：单条写走节流（默认 300s 内同类型不再重复拍），导入/恢复强制快照；保留最近 `SNAPSHOT_RETENTION` 条。
@@ -276,13 +277,18 @@ Hema-Product-Info-Generator/
 
 **用途**：本地商品库查不到时，按条码/编码去盒马 UMS 拉取商品并写入 `products` 表，避免手工录入。
 
-- **触发条件**：前端在三种场景下提供入口：①「未找到匹配的商品信息」且输入为**纯数字**时展示「尝试从盒马UMS获取」按钮（`tm.html` app.js 与 `zcode.html` zcode.js）；②`tm.html` 条码输入框下拉在**本地无匹配且输入为纯数字**时追加「本地未找到，尝试从盒马UMS获取」入口（`fetchProductFromUmsDropdown`），点击直接补录并回填、生成；③`tm.html` 商品名称输入框下拉在**本地无匹配且有关键词**时追加同类入口（`renderProductUmsEntry`），点击后调用 `GET /api/products/ums-search` 做**名称文本检索**，把候选商品（最多 20 条，带 `UMS` 标识）列在同一下拉中，选中某条（`importAndSelectUms`）再走 `ums-fetch` 补录入库并选中生成。
-- **接口**：`POST /api/products/ums-fetch`，body `{input}`（纯数字，否则 400），命中则写库；`GET /api/products/ums-search?keyword=&limit=`，只读检索、不写库，返回 `{success, found, items}`。均为公开接口（生成页无需登录）。
-- **IP 限流**：上述两个接口各自限流（`umsRateLimited` 按 `接口:IP` 分桶，`umsRateMap` 记录时间戳，>5000 条时清理过期项），同一 IP 对**每个接口**每 5 秒最多 1 次，超出返回 `429 {message}`。分桶可避免「先 ums-search 再 ums-fetch」的正常补录流程被互相挤掉。
+- **触发条件**：前端在两种场景下提供入口（均在 `tm.html`）：① 条码输入框下拉在**本地无匹配且输入为纯数字**时追加「本地未找到，尝试从盒马UMS获取」入口（`fetchProductFromUmsDropdown`），点击直接补录并回填、生成；② 商品名称输入框下拉在**本地无匹配且有关键词**时追加同类入口（`renderProductUmsEntry`），点击后调用 `GET /api/products/ums-search` 做**名称文本检索**，把候选商品（最多 20 条，带 `UMS` 标识）列在同一下拉中，选中某条（`importAndSelectUms`）再走 `ums-fetch` 补录入库并选中生成。原先「未找到匹配的商品信息」下方的「尝试从盒马UMS获取」按钮已移除（`tm.html` app.js 与 `zcode.html` zcode.js 一并删除，CSS `.ums-fetch-btn/.ums-fetch-wrap` 同步清除），`renderProductNotFound()` 现只渲染提示文案；`POST /api/products/ums-fetch` 接口保留，供上述下拉入口调用。
+- **接口**：`POST /api/products/ums-fetch`，body `{input}`（纯数字，否则 400），命中则写库；`GET /api/products/ums-search?keyword=&limit=`，只读检索、不写库，返回 `{success, found, items}`；`GET /api/products/ums-stock?input=`，只读查库存、不写库，返回 `{success, found, stock}`。均为公开接口（生成页无需登录）。
+- **IP 限流**：上述接口各自限流（`umsRateLimited` 按 `接口:IP` 分桶，`umsRateMap` 记录时间戳，>5000 条时清理过期项），同一 IP 对**每个接口**每 5 秒最多 1 次，超出返回 `429 {message}`。分桶可避免「先 ums-search 再 ums-fetch」的正常补录流程被互相挤掉。
 - **流程**：先查本地 → 命中直接返回（`saved:false`，不打外部接口）→ 未命中则调 UMS → 拿到 `{barcode, code, name}` → 节流快照 + 写入 SQLite → 再查本地返回统一结构 `{success, found, saved, product, relatedBarcodes, type}`（与 `/query` 同构，前端可直接复用渲染逻辑）。
 - **cookie**：`UMS_COOKIE_URL` 返回 `{cookie:"..."}`；**必须原样（URL 编码形式）放入 Cookie 头，不能 `decodeURIComponent`**，否则 UMS 返回登录页 HTML。cookie 内存缓存，请求失败或返回非 JSON 时判定失效，清缓存并强制刷新重试一次。
 - **上游**：`UMS_ITEM_URL?searchValue=<值>` → `{code, info:[{barcode, code, name, ...}], success, total}`。`searchValue` 支持条码、编码与**名称文本**（如「盒马 番茄乌梅干 128g」）；文本检索可返回多条（实测「番茄」→ 20 条）。注意 `total` 不可靠（示例中 total=0 但 info 有 1 条），一律以 `info.length` 判空；`hema-ums.js` 的 `requestItems()` 会过滤掉缺 `barcode/code/name` 的条目。
 - **已有商品名可能与 UMS 不同**：本地已有该条码时不覆盖（走 `saved:false` 分支），仅在本地缺失时补录。
+- **库存查询（首页条码区按钮）**：按钮位于 `tm.html` 条码区的 `.barcode-source-row`（与「用商品编码/条码生成」`.barcode-source-btn` 并排，`#stockQueryBtn`，默认隐藏）；`displayProductInfo()` 命中商品时由 `setStockQueryButton(result)` 显示并按当前商品绑定点击（未命中商品 / 走折扣码编辑器时由 `hideStockQueryButton()` 隐藏；按钮实例常驻，不在 `productInfo` 内动态重建）。点击弹窗（容器 id `__stockModal__`，关闭按钮 / 点遮罩 / `Esc` 三种关闭方式），调用 `GET /api/products/ums-stock?input=<优先商品编码，其次条码>`。后端 `hema-ums.queryStock(input, deptName)` 请求 `UMS_STOCK_URL`（默认 `fresh-board.hemaos.com/stockoutOrder/findCurrentStocks`），参数 `skuCode`（`UMS_STOCK_PARAM`）、`warehouseCode`（`UMS_STOCK_WAREHOUSE`，默认 20005）、`deptNo`（见下）；`withParam()` 对 URL 中已存在的同名参数不重复追加（允许直接粘贴完整示例 URL）。
+- **deptNo 由商品部门映射**：`resolveStockDeptNo(deptName)` 三级取值——① `UMS_STOCK_DEPT` 非空则**强制**用它；② 命中 `STOCK_DEPT_MAP`；③ 兜底「其他部门」`540104`。`deptName` 由路由用 `productsStore.query(input)` 查本地库取得（商品库「部门」字段，可空）。映射表：蔬菜部 107、标准品部 114、中餐部 024、肉类禽蛋部 110、水果部 108、其他部门 540104、餐饮联营商部 025、海鲜水产部 111、日配部 112、海鲜岛 113、烘焙部 102、卡部 031、行政部 198、物流部 199。**实测（2026-10-17）：deptNo 必须与商品实际所属部门一致，否则接口返回 0 条**——同一 sku 用 107 返回 3 条可售 / 1 条不可售，用 108、113、540104 或不传 deptNo 均为空。
+- **库存 cookie**：`getStockCookie()` 三级取值——① `UMS_STOCK_COOKIE` 明文（优先，不缓存不刷新）；② `UMS_STOCK_COOKIE_URL`（内存缓存 `cachedStockCookie`，失败清缓存重取）；③ 两者都未配置时回退商品接口的共用 cookie（当前线上走这一级）。历史上 `UMS_COOKIE_URL` 返回的是 `ums.hemaos.com` 自己的会话（`JSESSIONID` / `tmp_ums0`），请求 fresh-board 一律 `401`（两套系统登录态不同，且仅加 `WDK_HM_SESSION=true;` 前缀无效——缺的是 `WDKSESSID`）；2026-10-17 该接口改为返回含 `WDKSESSID` / `WDK_UA` / `WDK_SECRET` 的 cookie 后，**同一份 cookie 对 fresh-board 与 `ums.hemaos.com` 均返回 200**，故默认无需再单独配置库存 cookie，① ② 仅作覆盖/兜底。`302` 跳 portal 或 `401/403` 一律返回 `reason:'auth'`，前端提示「库存接口未登录（登录态缺失或已过期）」。
+- **库存响应结构**：`{requestTime, success, message, errMsg, errCode, data:{version, merchantCode, shopCode, skuCode, departmentCode, isSaleList[], noSaleList[]}, ...}`；库位行为 `{locType, locCode, realStockQty, allocateStockQty, realAvailableStock}`，`isSaleList` 含 `locType:'汇总'` 的合计行（接口置于数组首位，前端 `stockTable()` 渲染时挪到该表最后一行）。前端 `renderStockResult()` 按此渲染「可售库位 / 不可售库位」两张表（列：库位类型 / 库位 / 实物库存 / 占用 / 可用库存，内容居中）+ 门店/部门一行（字段统一经 `escapeHtml`），两表皆空时提示「该商品暂无库存数据」；不再做通用解包。
+- 限流分桶 `stock`（同一 IP 每 5 秒 1 次）；只读、不写库、不记 `ums_records`；`zcode.html` 不提供该按钮。
 - **补录记录**：每次「获取成功」与「获取失败」都写入 `ums_records` 表（`time / input / status / barcode / code / name / message / ip`）；本地已存在、未请求 UMS 的情况**不记录**。读取接口 `GET /api/products/ums-records`（鉴权，`?page=&pageSize=&keyword=`，关键词对 输入值/条码/编码/名称/说明 做 LIKE 匹配并对 `%` `_` 转义），按 `id DESC` 返回。数据管理页 `data-management.html` 底部「UMS 补录记录」区块展示，登录后自动加载；该区块**仅在「普通商品（products）」数据集下显示**，切换到「散称商品（products-s）」时由 `applyUmsVisibility()` 隐藏并跳过加载（UMS 补录只写入 `products`）。
 
 ---
@@ -292,7 +298,7 @@ Hema-Product-Info-Generator/
 **SQLite 数据库 `data.db`（业务数据的唯一持久化层）**
 
 ```
-products          id, store, barcode, code, name                    商品（store=products | products_s）
+products          id, store, barcode, code, name, deptName         商品（store=products | products_s；deptName=部门名称，可选）
 blacklist         id, store, key, note, added_at                    导入黑名单（key=条码/编码，或商品名称关键词）
 barcode_records   id, time, barcode, name, type                     生成记录（≤5000，id 降序即最新在前）
 announcements     id, enabled, mode, title, content, images(JSON), order_index, created_at, updated_at
@@ -303,12 +309,12 @@ meta              k, v                                               lastUpdated
 **JSON 文件（首次导入源 / 回滚备份 / 仍在使用）**
 
 ```
-products.json / products_s.json      [{barcode, code, name}, ...]   首次启动导入源；导入后保留为备份
+products.json / products_s.json      [{barcode, code, name, deptName?}, ...]   首次启动导入源；导入后保留为备份
 products*-blacklist.json             [{key(条码/编码/名称), note, time, operator}, ...]   同上
 barcode-records.json                 [{time, barcode, name, type}, ...]   同上
 announcement.json                    [公告对象, ...]（见 5.7）        同上
 stats.json { startTime, lastActiveTime,                              ★ 仍在使用的 JSON（2s 防抖原子写）
-             totalRequests, apiRequests, barcodeQueries, barcodeGenerated,
+             totalRequests, apiRequests, barcodeQueries, stockQueries, barcodeGenerated,
              pageViews{}, apiEndpoints{}, httpMethods{}, dataOps{},
              dailyStats{日期:{...}}, hourlyStats[24], errors{client,server},
              visitors{ ids[], total, today, daily{日期:{visitors[]}} } }

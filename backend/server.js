@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -249,6 +249,7 @@ let stats = {
   totalRequests: 0,
   apiRequests: 0,
   barcodeQueries: 0,
+  stockQueries: 0,
   barcodeGenerated: 0,
   pageViews: {},
   apiEndpoints: {},
@@ -265,7 +266,7 @@ let stats = {
   }
 };
 
-const RESET_ALL_STATS_ITEMS = ['requests', 'visitors', 'barcode_queries', 'barcode_generation', 'errors', 'data_ops'];
+const RESET_ALL_STATS_ITEMS = ['requests', 'visitors', 'barcode_queries', 'stock_queries', 'barcode_generation', 'errors', 'data_ops'];
 
 // ====== 条码生成记录（SQLite 存储，最多保留 5000 条；id 越大越新） ======
 const BARCODE_RECORDS_FILE = path.join(__dirname, 'barcode-records.json'); // 旧 JSON，仅用于首次导入
@@ -477,6 +478,7 @@ function pruneEmptyDailyStats() {
     const hasValue = (item.requests || 0) > 0 ||
       (item.apiRequests || 0) > 0 ||
       (item.barcodeQueries || 0) > 0 ||
+      (item.stockQueries || 0) > 0 ||
       (item.barcodeGenerated || 0) > 0 ||
       (item.errors || 0) > 0;
     if (!hasValue) delete stats.dailyStats[date];
@@ -504,6 +506,7 @@ function loadStats() {
         totalRequests: saved.totalRequests || 0,
         apiRequests: saved.apiRequests || 0,
         barcodeQueries: saved.barcodeQueries || 0,
+        stockQueries: saved.stockQueries || 0,
         barcodeGenerated: saved.barcodeGenerated || 0,
         pageViews: saved.pageViews || {},
         apiEndpoints: saved.apiEndpoints || {},
@@ -635,7 +638,7 @@ app.use((req, res, next) => {
   stats.totalRequests++;
 
   if (!stats.dailyStats[today]) {
-    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, barcodeGenerated: 0, errors: 0 };
+    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, barcodeGenerated: 0, errors: 0 };
   }
   stats.dailyStats[today].requests++;
 
@@ -664,6 +667,12 @@ app.use((req, res, next) => {
       stats.dailyStats[today].barcodeQueries++;
     }
 
+    // 库存查询统计（GET /api/products/ums-stock：按商品编码/条码查盒马实时库存）
+    if (reqPath === '/api/products/ums-stock') {
+      stats.stockQueries++;
+      stats.dailyStats[today].stockQueries = (stats.dailyStats[today].stockQueries || 0) + 1;
+    }
+
     // 数据操作统计
     if (reqPath.includes('/import')) {
       stats.dataOps.import++;
@@ -686,7 +695,7 @@ app.use((req, res, next) => {
 
     if (status >= 400 && reqPath.startsWith('/api/')) {
       stats.errors.total++;
-      if (!stats.dailyStats[today]) stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, errors: 0 };
+      if (!stats.dailyStats[today]) stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, errors: 0 };
       stats.dailyStats[today].errors = (stats.dailyStats[today].errors || 0) + 1;
       if (status >= 500) {
         stats.errors.server++;
@@ -712,6 +721,7 @@ app.get('/api/stats', (req, res) => {
       totalRequests: stats.totalRequests,
       apiRequests: stats.apiRequests,
       barcodeQueries: stats.barcodeQueries,
+      stockQueries: stats.stockQueries,
       barcodeGenerated: stats.barcodeGenerated,
       pageViews: stats.pageViews,
       apiEndpoints: stats.apiEndpoints,
@@ -737,7 +747,7 @@ app.post('/api/stats/barcode', (req, res) => {
   setMeta('barcodeRecords:total', barcodeRecordsCount);
   const today = getTodayStr();
   if (!stats.dailyStats[today]) {
-    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, barcodeGenerated: 0, errors: 0 };
+    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, barcodeGenerated: 0, errors: 0 };
   }
   stats.dailyStats[today].barcodeGenerated = (stats.dailyStats[today].barcodeGenerated || 0) + 1;
 
@@ -840,6 +850,7 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
     totalRequests: stats.totalRequests,
     apiRequests: stats.apiRequests,
     barcodeQueries: stats.barcodeQueries,
+    stockQueries: stats.stockQueries,
     barcodeGenerated: stats.barcodeGenerated,
     errors: Object.assign({}, stats.errors),
     dataOps: Object.assign({}, stats.dataOps),
@@ -855,6 +866,7 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
       totalRequests: 0,
       apiRequests: 0,
       barcodeQueries: 0,
+      stockQueries: 0,
       barcodeGenerated: 0,
       pageViews: {},
       apiEndpoints: {},
@@ -896,6 +908,10 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
     if (resetItems.includes('barcode_queries')) {
       stats.barcodeQueries = 0;
       zeroDailyStatsField('barcodeQueries');
+    }
+    if (resetItems.includes('stock_queries')) {
+      stats.stockQueries = 0;
+      zeroDailyStatsField('stockQueries');
     }
     if (resetItems.includes('barcode_generation')) {
       stats.barcodeGenerated = 0;
@@ -999,11 +1015,11 @@ function createProductStore(fileName) {
   const storeKey = fileName.replace(/\.json$/i, '');
   const jsonFile = path.join(__dirname, fileName);
   const rowIds = new WeakMap();  // item 对象 -> products.id，用于精确更新/删除（条码可能重复）
-  const dbInsProduct = db.prepare('INSERT INTO products (store, barcode, code, name) VALUES (?, ?, ?, ?)');
+  const dbInsProduct = db.prepare('INSERT INTO products (store, barcode, code, name, deptName) VALUES (?, ?, ?, ?, ?)');
   const dbDelProduct = db.prepare('DELETE FROM products WHERE id = ?');
   const dbDelAllProducts = db.prepare('DELETE FROM products WHERE store = ?');
-  const dbSelProducts = db.prepare('SELECT id, barcode, code, name FROM products WHERE store = ? ORDER BY id');
-  const dbUpdProduct = db.prepare('UPDATE products SET barcode = ?, code = ?, name = ? WHERE id = ?');
+  const dbSelProducts = db.prepare('SELECT id, barcode, code, name, deptName FROM products WHERE store = ? ORDER BY id');
+  const dbUpdProduct = db.prepare('UPDATE products SET barcode = ?, code = ?, name = ?, deptName = ? WHERE id = ?');
 
   // 首次运行：把旧的 products*.json 导入数据库（仅当该数据集在库中为空时执行）
   function importProductsFromJsonIfEmpty() {
@@ -1015,10 +1031,11 @@ function createProductStore(fileName) {
     const rows = arr.map(it => ({
       barcode: String((it && it.barcode) || ''),
       code: String((it && it.code) || ''),
-      name: String((it && it.name) || '')
+      name: String((it && it.name) || ''),
+      deptName: String((it && it.deptName) || '')
     }));
     db.transaction((list) => {
-      for (const it of list) dbInsProduct.run(storeKey, it.barcode, it.code, it.name);
+      for (const it of list) dbInsProduct.run(storeKey, it.barcode, it.code, it.name, it.deptName);
     })(rows);
     try { setMeta(`${storeKey}:lastUpdated`, fs.statSync(jsonFile).mtimeMs); } catch (e) { /* 忽略 */ }
     console.log(`[${fileName}] 已从 JSON 导入 ${rows.length} 条到 SQLite`);
@@ -1028,7 +1045,7 @@ function createProductStore(fileName) {
   function persistAllProducts() {
     db.transaction((list) => {
       dbDelAllProducts.run(storeKey);
-      for (const it of list) dbInsProduct.run(storeKey, it.barcode, it.code, it.name);
+      for (const it of list) dbInsProduct.run(storeKey, it.barcode, it.code, it.name, it.deptName || '');
     })(data);
     const rows = dbSelProducts.all(storeKey);
     for (let i = 0; i < rows.length; i++) {
@@ -1235,7 +1252,7 @@ function createProductStore(fileName) {
   function load() {
     importProductsFromJsonIfEmpty();
     const rows = dbSelProducts.all(storeKey);
-    data = rows.map(r => ({ barcode: r.barcode, code: r.code, name: r.name }));
+    data = rows.map(r => ({ barcode: r.barcode, code: r.code, name: r.name, deptName: r.deptName || '' }));
     for (let i = 0; i < rows.length; i++) rowIds.set(data[i], rows[i].id);
     rebuildIndexes();
     lastUpdated = parseInt(getMeta(`${storeKey}:lastUpdated`)) || Date.now();
@@ -1268,7 +1285,8 @@ function createProductStore(fileName) {
       product: {
         code: product.code,
         name: product.name,
-        barcode: product.barcode
+        barcode: product.barcode,
+        deptName: product.deptName || ''
       },
       relatedBarcodes,
       type: 'barcode'
@@ -1285,7 +1303,8 @@ function createProductStore(fileName) {
       product: {
         code: firstProduct.code,
         name: firstProduct.name,
-        barcode: firstProduct.barcode
+        barcode: firstProduct.barcode,
+        deptName: firstProduct.deptName || ''
       },
       relatedBarcodes,
       type: 'code'
@@ -1319,7 +1338,8 @@ function createProductStore(fileName) {
       product: {
         code: first.code,
         name: first.name,
-        barcode: first.barcode
+        barcode: first.barcode,
+        deptName: first.deptName || ''
       },
       relatedBarcodes,
       type: 'suffix'
@@ -1572,12 +1592,13 @@ function createProductStore(fileName) {
     }
   }
 
-  // 字段规范化
+  // 字段规范化（deptName 可选，缺省为空字符串）
   function normalize(item) {
     return {
       barcode: String(item.barcode).trim(),
       code: String(item.code).trim(),
-      name: String(item.name).trim()
+      name: String(item.name).trim(),
+      deptName: String(item.deptName == null ? '' : item.deptName).trim()
     };
   }
 
@@ -1599,7 +1620,7 @@ function createProductStore(fileName) {
     }
     data.push(item);
     indexAdd(item);
-    const info = dbInsProduct.run(storeKey, item.barcode, item.code, item.name);
+    const info = dbInsProduct.run(storeKey, item.barcode, item.code, item.name, item.deptName);
     rowIds.set(item, Number(info.lastInsertRowid));
     save();
     return { success: true, item };
@@ -1621,7 +1642,7 @@ function createProductStore(fileName) {
     return { success: true, removed: item };
   }
 
-  // 更新单条（按 barcode 定位，可改 code/name/barcode）
+  // 更新单条（按 barcode 定位，可改 code/name/deptName/barcode）
   function update(barcode, input) {
     const b = String(barcode).trim();
     const item = barcodeIndex.get(b);
@@ -1631,6 +1652,7 @@ function createProductStore(fileName) {
     const newBarcode = input.barcode ? String(input.barcode).trim() : item.barcode;
     const newCode = input.code ? String(input.code).trim() : item.code;
     const newName = input.name ? String(input.name).trim() : item.name;
+    const newDeptName = input.deptName == null ? (item.deptName || '') : String(input.deptName).trim();
 
     if (!newBarcode || !newCode || !newName) {
       return { success: false, reason: 'invalid', message: '字段不能为空' };
@@ -1645,9 +1667,10 @@ function createProductStore(fileName) {
     item.barcode = newBarcode;
     item.code = newCode;
     item.name = newName;
+    item.deptName = newDeptName;
     indexAdd(item);
     const rid = rowIds.get(item);
-    if (rid !== undefined) dbUpdProduct.run(item.barcode, item.code, item.name, rid);
+    if (rid !== undefined) dbUpdProduct.run(item.barcode, item.code, item.name, item.deptName, rid);
     save();
     return { success: true, item };
   }
@@ -1689,7 +1712,7 @@ function createProductStore(fileName) {
       if (existing === undefined) {
         data.push(item);
         indexAdd(item);
-        const info = dbInsProduct.run(storeKey, item.barcode, item.code, item.name);
+        const info = dbInsProduct.run(storeKey, item.barcode, item.code, item.name, item.deptName);
         rowIds.set(item, Number(info.lastInsertRowid));
         added++;
       } else {
@@ -1706,8 +1729,10 @@ function createProductStore(fileName) {
         } else {
           existing.name = item.name;
         }
+        // deptName 为可选字段：导入行带了值才覆盖，避免清空手工维护的数据
+        if (item.deptName) existing.deptName = item.deptName;
         const rid = rowIds.get(existing);
-        if (rid !== undefined) dbUpdProduct.run(existing.barcode, existing.code, existing.name, rid);
+        if (rid !== undefined) dbUpdProduct.run(existing.barcode, existing.code, existing.name, existing.deptName || '', rid);
         updated++;
       }
     }
@@ -2657,6 +2682,26 @@ app.get('/api/products/ums-search', async (req, res) => {
   res.json({ success: true, found: true, items: result.items });
 });
 
+// 库存查询（公开，只读，不写库）：供首页商品信息面板的「库存查询」按钮调用
+app.get('/api/products/ums-stock', async (req, res) => {
+  const input = String(req.query.input || '').trim();
+  if (!input) {
+    return res.status(400).json({ success: false, message: '请输入商品条码或编码' });
+  }
+  if (umsRateLimited(req, res, 'stock')) return;
+
+  // deptNo 必须与商品实际所属部门一致：取本地商品库维护的「部门」按映射解析，
+  // 未维护/未命中时由 queryStock 兜底为「其他部门」(540104)
+  const local = productsStore.query(input);
+  const deptName = (local && local.product && local.product.deptName) || '';
+
+  const result = await ums.queryStock(input, deptName);
+  if (!result.ok) {
+    return res.json({ success: true, found: false, message: result.message });
+  }
+  res.json({ success: true, found: true, stock: result.stock });
+});
+
 // UMS 补录记录（鉴权）：分页 + 关键词搜索
 app.get('/api/products/ums-records', requireAdmin, (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -2789,6 +2834,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST   /api/products/reload       - 从文件重新加载数据`);
   console.log(`  POST   /api/products/ums-fetch    - 本地查不到时从盒马 UMS 拉取并入库 {input}（公开，纯数字）`);
   console.log(`  GET    /api/products/ums-search   - 盒马 UMS 文本检索，返回候选列表（公开，?keyword=&limit=）`);
+  console.log(`  GET    /api/products/ums-stock    - 盒马 UMS 库存查询（公开，?input=）`);
   console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);
@@ -2825,6 +2871,12 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  LOG_RETENTION_DAYS   - 日志保留天数（默认 30）`);
   console.log(`  UMS_COOKIE_URL       - 盒马 UMS cookie 接口（默认 api.yjmc.xyz/hpe/api/ums/cookie）`);
   console.log(`  UMS_ITEM_URL         - 盒马 UMS 商品查询接口（默认 ums.hemaos.com/base/itemManager/...）`);
+  console.log(`  UMS_STOCK_URL        - 库存查询接口（默认 fresh-board.hemaos.com/stockoutOrder/findCurrentStocks）`);
+  console.log(`  UMS_STOCK_PARAM      - 库存接口的 sku 参数名（默认 skuCode）`);
+  console.log(`  UMS_STOCK_WAREHOUSE  - 库存接口的 warehouseCode（默认 20005）`);
+  console.log(`  UMS_STOCK_DEPT       - 强制指定库存接口 deptNo（默认空；空则按商品「部门」映射，未维护→540104 其他部门）`);
+  console.log(`  UMS_STOCK_COOKIE     - 库存接口 cookie 明文（优先；fresh-board 与商品接口不是同一套登录态）`);
+  console.log(`  UMS_STOCK_COOKIE_URL - 库存 cookie 接口（返回 {cookie,backup}，未配 UMS_STOCK_COOKIE 时使用）`);
   console.log('');
   console.log('【生成 scrypt 哈希的示例】');
   console.log('  node -e "const c=require(\'crypto\');const s=c.randomBytes(16);const h=c.scryptSync(process.argv[1],s,32);console.log(\'scrypt$\'+s.toString(\'hex\')+\'$\'+h.toString(\'hex\'))" 你的口令');

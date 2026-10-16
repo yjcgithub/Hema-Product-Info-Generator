@@ -1,4 +1,4 @@
-﻿/* --- 全局变量 --- */
+/* --- 全局变量 --- */
 :root {
     --primary-gradient: linear-gradient(135deg, #42A2FD 0%, #1e3a8a 100%);
     --bg-color: #f0f2f5;
@@ -354,38 +354,124 @@ input[type="text"]:focus { border-color: #6a79f5; }
     padding: 10px 0;
 }
 
-/* 未匹配到商品时：尝试从盒马 UMS 获取 */
-.ums-fetch-wrap {
-    text-align: center;
-    padding: 2px 0 10px;
-}
-
-.ums-fetch-btn {
-    padding: 6px 18px;
-    font-size: 13px;
+/* ====== 库存查询（条码区按钮 + 弹窗结果） ====== */
+.stock-query-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 20px;
+    font-size: 12px;
+    line-height: 1.35;
     color: #15b1fe;
     background: #fff;
     border: 1px solid #15b1fe;
-    border-radius: 4px;
+    border-radius: 8px;
     cursor: pointer;
+    white-space: nowrap;
     transition: background-color 0.2s, color 0.2s;
 }
 
-.ums-fetch-btn:hover:not(:disabled) {
+.stock-query-btn:hover {
     background: #15b1fe;
     color: #fff;
 }
 
-.ums-fetch-btn:disabled {
-    color: #bbb;
-    border-color: #ddd;
-    cursor: not-allowed;
+.stock-modal {
+    max-width: 560px;
+    box-sizing: border-box;
+}
+
+.stock-product {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed #eee;
+}
+
+.stock-result {
+    font-size: 13px;
+    color: var(--text-main);
+    max-height: 45vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.stock-meta {
+    color: #999;
+    font-size: 12px;
+    margin-bottom: 8px;
+}
+
+.stock-group + .stock-group {
+    margin-top: 14px;
+}
+
+.stock-group-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 6px;
+}
+
+/* 库存表格容器：窄屏下横向滚动，避免 5 列被挤压换行 */
+.stock-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.stock-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.stock-table th,
+.stock-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #f0f0f0;
+    text-align: center;
+    word-break: break-all;
+}
+
+.stock-table th {
+    color: #999;
+    font-weight: 500;
+    background: #fafafa;
+    white-space: nowrap;
+}
+
+/* 数量列：保持不换行，同样居中 */
+.stock-table td.num,
+.stock-table th:nth-child(n+3) {
+    text-align: center;
+    white-space: nowrap;
+}
+
+.stock-table-empty {
+    color: #999;
+    text-align: center !important;
+    padding: 12px 0 !important;
+}
+
+.stock-empty {
+    color: #999;
+    text-align: center;
+    padding: 12px 0;
+}
+
+/* 「用商品编码/条码生成」与「库存查询」并排一行 */
+.barcode-source-row {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 10px;
 }
 
 /* 条码生成内容切换按钮（商品条码 ↔ 商品编码） */
 .barcode-source-btn {
     display: block;
-    margin: 10px auto 0;
+    margin: 0;
     padding: 6px 20px;
     font-size: 12px;
     color: #fff;
@@ -975,9 +1061,13 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
         margin-top: 6px;
     }
 
-    .barcode-source-btn {
+    .barcode-source-row {
         margin-top: 6px;
-        padding: 5px 16px;
+        gap: 6px;
+    }
+
+    .barcode-source-btn {
+        padding: 5px 12px;
     }
 
     .product-info {
@@ -992,6 +1082,54 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
 
     .product-label {
         min-width: 50px;
+    }
+
+    .stock-query-btn {
+        padding: 5px 12px;
+        font-size: 12px;
+    }
+
+    .stock-table th,
+    .stock-table td {
+        padding: 5px 4px;
+        font-size: 12px;
+    }
+
+    /* 库存查询弹窗：适配手机（限高 + 内部滚动 + 表格横向滚动） */
+    .stock-modal {
+        width: 94%;
+        max-width: 100%;
+        max-height: 88vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .stock-modal .modal-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .stock-product {
+        flex-shrink: 0;
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+    }
+
+    .stock-result {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+        overflow-y: auto;
+    }
+
+    .stock-table {
+        min-width: 340px;
+    }
+
+    .stock-group-title {
+        font-size: 12px;
     }
 
     .product-dropdown {
