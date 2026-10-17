@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
 const dom = {
     refreshBtn: document.getElementById('refreshBtn'),
     resetBtn: document.getElementById('resetBtn'),
@@ -8,6 +8,7 @@ const dom = {
     apiRequests: document.getElementById('apiRequests'),
     barcodeQueries: document.getElementById('barcodeQueries'),
     stockQueries: document.getElementById('stockQueries'),
+    replenishQueries: document.getElementById('replenishQueries'),
     barcodeGenerated: document.getElementById('barcodeGenerated'),
     errorCount: document.getElementById('errorCount'),
     startTime: document.getElementById('startTime'),
@@ -66,7 +67,15 @@ const dom = {
     logPageInfo: document.getElementById('logPageInfo'),
     logPageSize: document.getElementById('logPageSize'),
     barcodeTypeFilter: document.getElementById('barcodeTypeFilter'),
-    zcodeEntryLink: document.getElementById('zcodeEntryLink')
+    zcodeEntryLink: document.getElementById('zcodeEntryLink'),
+    queryTypeFilter: document.getElementById('queryTypeFilter'),
+    queryRecordsTable: document.getElementById('queryRecordsTable'),
+    queryRecordsSub: document.getElementById('queryRecordsSub'),
+    queryRecordsPagination: document.getElementById('queryRecordsPagination'),
+    queryPrevBtn: document.getElementById('queryPrevBtn'),
+    queryNextBtn: document.getElementById('queryNextBtn'),
+    queryPageInfo: document.getElementById('queryPageInfo'),
+    queryPageSize: document.getElementById('queryPageSize')
 };
 
 // ====== 登录状态 ======
@@ -84,6 +93,7 @@ const countdownEl = document.getElementById('autoRefreshCountdown');
         visitors: '累计用户',
         barcode_queries: '条码查询统计',
         stock_queries: '库存查询统计',
+        replenish_queries: '补货查询统计',
         barcode_generation: '条码生成统计',
         errors: '错误统计',
         data_ops: '数据操作统计'
@@ -114,6 +124,12 @@ let barcodePage = 1;
 let barcodePageSize = 20;
 let barcodeTotalPages = 1;
 let barcodeTypeFilter = ''; // ''=全部 | standard | weight | time | zcode
+
+// ====== 查询明细分页状态 ======
+let queryPage = 1;
+let queryPageSize = 20;
+let queryTotalPages = 1;
+let queryTypeFilter = ''; // ''=全部 | stock | replenish
 
 // ====== 日志分页状态 ======
 let logPage = 1;
@@ -170,6 +186,34 @@ document.addEventListener('DOMContentLoaded', function() {
         this.querySelectorAll('.filter-chip').forEach(b => b.classList.toggle('active', b === chip));
         barcodePage = 1;
         loadBarcodeRecords();
+    });
+
+    if (dom.queryPrevBtn) dom.queryPrevBtn.addEventListener('click', function() {
+        if (queryPage > 1) {
+            queryPage--;
+            loadQueryRecords();
+        }
+    });
+    if (dom.queryNextBtn) dom.queryNextBtn.addEventListener('click', function() {
+        if (queryPage < queryTotalPages) {
+            queryPage++;
+            loadQueryRecords();
+        }
+    });
+    if (dom.queryPageSize) dom.queryPageSize.addEventListener('change', function() {
+        queryPageSize = parseInt(this.value) || 20;
+        queryPage = 1;
+        loadQueryRecords();
+    });
+    if (dom.queryTypeFilter) dom.queryTypeFilter.addEventListener('click', function(e) {
+        const chip = e.target.closest('.filter-chip');
+        if (!chip) return;
+        const type = chip.dataset.type || '';
+        if (type === queryTypeFilter) return;
+        queryTypeFilter = type;
+        this.querySelectorAll('.filter-chip').forEach(b => b.classList.toggle('active', b === chip));
+        queryPage = 1;
+        loadQueryRecords();
     });
 
     // 每日明细分页事件（客户端分页）
@@ -260,6 +304,7 @@ function openLoginModal(callback) {
     loginCallback = callback || null;
     if (!dom.loginModal) return;
     dom.loginModal.style.display = 'flex';
+    lockPageScroll();
     if (dom.loginPasswordInput) {
         dom.loginPasswordInput.value = '';
         dom.loginPasswordInput.focus();
@@ -275,6 +320,7 @@ function openLoginModal(callback) {
 
 function closeLoginModal() {
     if (dom.loginModal) dom.loginModal.style.display = 'none';
+    unlockPageScroll();
     loginCallback = null;
 }
 
@@ -302,10 +348,12 @@ function closeLoginModal() {
         if (!dom.resetModal) return;
         setAllResetItemsChecked(true);
         dom.resetModal.style.display = 'flex';
+        lockPageScroll();
     }
 
     function closeResetModal() {
         if (dom.resetModal) dom.resetModal.style.display = 'none';
+        unlockPageScroll();
         if (dom.resetConfirmBtn) {
             dom.resetConfirmBtn.disabled = false;
             dom.resetConfirmBtn.textContent = '确认重置';
@@ -466,6 +514,10 @@ function showLoginStatus() {
     if (dom.zcodeEntryLink) dom.zcodeEntryLink.style.display = '';
     barcodePage = 1;
     loadBarcodeRecords();
+    // 查询明细筛选栏
+    if (dom.queryTypeFilter) dom.queryTypeFilter.style.display = '';
+    queryPage = 1;
+    loadQueryRecords();
     // 显示日志面板并加载
     if (dom.logsPanel) dom.logsPanel.style.display = '';
     if (dom.logsSub) dom.logsSub.textContent = '系统操作记录';
@@ -495,6 +547,19 @@ function clearAuthState() {
     barcodeTypeFilter = '';
     if (dom.barcodeTypeFilter) {
         dom.barcodeTypeFilter.querySelectorAll('.filter-chip').forEach(function(b) {
+            b.classList.toggle('active', !b.dataset.type);
+        });
+    }
+    // 查询明细：清空并隐藏筛选
+    if (dom.queryRecordsTable) {
+        dom.queryRecordsTable.innerHTML = '<tr><td colspan="8" class="empty-tip">需管理员登录后查看</td></tr>';
+    }
+    if (dom.queryRecordsSub) dom.queryRecordsSub.textContent = '库存 / 补货查询记录';
+    if (dom.queryRecordsPagination) dom.queryRecordsPagination.style.display = 'none';
+    if (dom.queryTypeFilter) dom.queryTypeFilter.style.display = 'none';
+    queryTypeFilter = '';
+    if (dom.queryTypeFilter) {
+        dom.queryTypeFilter.querySelectorAll('.filter-chip').forEach(function(b) {
             b.classList.toggle('active', !b.dataset.type);
         });
     }
@@ -551,6 +616,7 @@ function renderStats(s) {
     dom.apiRequests.textContent = s.apiRequests.toLocaleString();
     dom.barcodeQueries.textContent = s.barcodeQueries.toLocaleString();
     if (dom.stockQueries) dom.stockQueries.textContent = (s.stockQueries || 0).toLocaleString();
+    if (dom.replenishQueries) dom.replenishQueries.textContent = (s.replenishQueries || 0).toLocaleString();
     dom.barcodeGenerated.textContent = (s.barcodeGenerated || 0).toLocaleString();
     dom.errorCount.textContent = (s.errors.total || 0).toLocaleString();
 
@@ -617,6 +683,7 @@ function renderStats(s) {
     // 条码生成记录（需登录）
     if (adminToken && tokenExpiresAt > Date.now()) {
         loadBarcodeRecords();
+        loadQueryRecords();
     }
 }
 
@@ -755,6 +822,7 @@ function renderDailyTable(dailyStats, dailyVisitors) {
             '<td class="col-num">' + (d.apiRequests || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.barcodeQueries || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.stockQueries || 0).toLocaleString() + '</td>' +
+            '<td class="col-num">' + (d.replenishQueries || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.barcodeGenerated || 0).toLocaleString() + '</td>' +
             '<td class="col-num">' + (d.errors || 0).toLocaleString() + '</td>' +
             '</tr>';
@@ -767,7 +835,7 @@ function renderDailyTable(dailyStats, dailyVisitors) {
 // ====== 渲染每日明细分页（客户端分页） ======
 function renderDailyTablePage() {
     if (dailyRowsCache.length === 0) {
-        dom.dailyTable.innerHTML = '<tr><td colspan="8" class="empty-tip">暂无数据</td></tr>';
+        dom.dailyTable.innerHTML = '<tr><td colspan="9" class="empty-tip">暂无数据</td></tr>';
         if (dom.dailyPagination) dom.dailyPagination.style.display = 'none';
         return;
     }
@@ -860,6 +928,79 @@ function renderBarcodeRecords(data) {
             '<td class="record-barcode">' + escapeHtml(rec.barcode || '-') + '</td>' +
             '<td class="record-name">' + escapeHtml(rec.name || '-') + '</td>' +
             '<td><span class="' + typeClass + '">' + typeLabel + '</span></td>' +
+            '</tr>';
+    }).join('');
+}
+
+// ====== 加载库存 / 补货查询明细 ======
+function loadQueryRecords() {
+    if (!adminToken || tokenExpiresAt <= Date.now()) return;
+    if (!dom.queryRecordsTable) return;
+
+    var url = API_BASE + '/stats/query-records?page=' + queryPage + '&pageSize=' + queryPageSize
+        + (queryTypeFilter ? '&type=' + encodeURIComponent(queryTypeFilter) : '');
+    fetch(url, {
+        headers: { 'X-Admin-Token': adminToken }
+    })
+    .then(r => {
+        if (r.status === 401) {
+            clearAuthState();
+            return null;
+        }
+        return r.json();
+    })
+    .then(data => {
+        if (!data || !data.success) return;
+        renderQueryRecords(data.data || {});
+    })
+    .catch(() => {});
+}
+
+// ====== 渲染库存 / 补货查询明细 ======
+function renderQueryRecords(data) {
+    const records = data.records || [];
+    const total = data.total || 0;
+    const page = data.page || 1;
+    const pageSize = data.pageSize || 20;
+    const totalPages = data.totalPages || 1;
+
+    queryPage = page;
+    queryPageSize = pageSize;
+    queryTotalPages = totalPages;
+
+    if (dom.queryRecordsSub) {
+        dom.queryRecordsSub.textContent = '共 ' + total.toLocaleString() + ' 条记录';
+    }
+
+    if (records.length === 0) {
+        const emptyText = queryTypeFilter === 'stock' ? '暂无库存查询记录'
+            : queryTypeFilter === 'replenish' ? '暂无补货查询记录' : '暂无查询记录';
+        dom.queryRecordsTable.innerHTML = '<tr><td colspan="8" class="empty-tip">' + emptyText + '</td></tr>';
+        if (dom.queryRecordsPagination) dom.queryRecordsPagination.style.display = 'none';
+        return;
+    }
+
+    if (dom.queryRecordsPagination) dom.queryRecordsPagination.style.display = 'flex';
+    if (dom.queryPageInfo) dom.queryPageInfo.textContent = '第 ' + page + ' / ' + totalPages + ' 页';
+    if (dom.queryPrevBtn) dom.queryPrevBtn.disabled = page <= 1;
+    if (dom.queryNextBtn) dom.queryNextBtn.disabled = page >= totalPages;
+    if (dom.queryPageSize) dom.queryPageSize.value = String(pageSize);
+
+    const typeMap = { stock: '库存查询', replenish: '补货查询' };
+
+    dom.queryRecordsTable.innerHTML = records.map(rec => {
+        const time = rec.time ? formatBeijingDateTime(new Date(rec.time)) : '-';
+        const typeLabel = typeMap[rec.type] || rec.type || '-';
+        const typeClass = 'type-tag type-' + (rec.type || 'stock');
+        return '<tr>' +
+            '<td class="record-time">' + time + '</td>' +
+            '<td><span class="' + typeClass + '">' + typeLabel + '</span></td>' +
+            '<td class="record-barcode">' + escapeHtml(rec.input || '-') + '</td>' +
+            '<td class="record-name">' + escapeHtml(rec.sku_name || '-') + '</td>' +
+            '<td class="record-name">' + escapeHtml(rec.dept_name || '-') + '</td>' +
+            '<td class="record-name">' + escapeHtml(rec.detail || '-') + '</td>' +
+            '<td class="record-name">' + escapeHtml(rec.result || '-') + '</td>' +
+            '<td class="record-time">' + escapeHtml(rec.ip || '-') + '</td>' +
             '</tr>';
     }).join('');
 }

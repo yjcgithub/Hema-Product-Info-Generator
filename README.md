@@ -100,7 +100,11 @@ http://localhost:3000/tm.html
 | `LOG_RETENTION_DAYS` | `30` | 日志保留天数 |
 | `DB_FILE` | `data.db` | SQLite 数据库文件名（相对 `backend/`），可用它指向副本以隔离测试 |
 | `UMS_COOKIE_URL` | `https://api.yjmc.xyz/hpe/api/ums/cookie` | 盒马 UMS cookie 接口（返回 `{cookie}`） |
-| `UMS_ITEM_URL` | `https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json` | 盒马 UMS 商品查询接口 |
+| `UMS_ITEM_URL` | `https://fresh-board.hemaos.com/portalSkuInfo/listSkuInfo` | 盒马 UMS 商品查询接口（门户 SKU 列表） |
+| `UMS_ITEM_PARAM` | `skuName` | 商品查询接口的关键词参数名 |
+| `UMS_BARCODE_URL` | `https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json` | 条码补全接口（新门户接口不返回条码，缺失时按 skuCode 回查） |
+| `UMS_REPLENISH_URL` | `https://shop.hemaos.com/replenish/listPageOfPost` | 补货单查询接口（POST JSON） |
+| `UMS_REPLENISH_ORIGIN` | `https://portalpro.hemaos.com` | 补货接口的 Origin / Referer |
 | `UMS_STOCK_URL` | `https://fresh-board.hemaos.com/stockoutOrder/findCurrentStocks` | 库存查询接口（`skuCode`+`warehouseCode`+`deptNo`） |
 | `UMS_STOCK_PARAM` | `skuCode` | 库存接口的 sku 参数名 |
 | `UMS_STOCK_WAREHOUSE` | `20005` | 库存接口的 `warehouseCode` |
@@ -130,18 +134,22 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/announcement` | 获取启用公告（公开） |
 | GET/POST/PUT/DELETE | `/api/announcements*` | 公告管理（鉴权） |
 | GET | `/api/stats` | 统计总览 |
+| GET | `/api/stats/barcode-records` | 条码生成记录（鉴权，分页，`?type=standard|weight|time|zcode` 可按类型筛选） |
+| GET | `/api/stats/query-records` | 库存/补货查询明细（鉴权，分页，`?type=stock|replenish&keyword=`） |
+| GET/PUT | `/api/features` | 功能开关：GET 公开读取，PUT 需鉴权；`{stockQuery, replenishQuery}` |
 | GET | `/api/logs` | 日志查询（鉴权） |
 | GET | `/api/products`、`/api/products-s` | `/list` `/query` `/search` `/export` `/import` `/blacklist` `/snapshots` 等 |
 | POST | `/api/products/ums-fetch` | 本地查不到时从盒马 UMS 拉取并入库（公开，`{input}` 须纯数字；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-search` | 盒马 UMS 文本检索，返回候选商品列表（公开，`?keyword=&limit=`；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-stock` | 盒马 UMS 库存查询，返回库存数据（公开，`?input=`；只读不写库；IP 限流 1 次/5 秒） |
+| GET | `/api/products/ums-replenish` | 盒马补货单查询（公开，`?input=&from=&to=&status=`，日期区间与状态均为可选，缺省今天 + `100,300,900`；`status=11` 表示已下发任务状态；只读不写库；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-records` | UMS 补录记录（鉴权，`?page=&pageSize=&keyword=`） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
 
 ## 数据与持久化
 
-- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`meta`（元数据）六张表。
+- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`query_logs`（库存/补货查询明细，上限 5000）、`meta`（元数据）七张表。
 - **首次启动**时若库中对应数据为空，会自动从 `backend/` 下的旧 JSON 导入（`products.json`、`products_s.json`、`*-blacklist.json`、`barcode-records.json`、`announcement.json`）；导入后这些 JSON 保留作为**回滚备份**，不再被写入。
 - 写操作同步落库（事务保证），查询仍走内存索引，因此响应速度不受数据库影响。
 - `stats.json`（使用量统计）与 `snapshots/*.json`（商品快照）仍为 JSON 文件；统计沿用 2 秒防抖 + `.tmp` rename 原子写。

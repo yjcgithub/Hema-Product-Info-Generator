@@ -33,6 +33,22 @@ function getCurrentJsName() {
     return PAGE_JS_MAP[getCurrentPageName()] || '';
 }
 
+// ====== 弹窗滚动锁定 ======
+// 打开弹窗时锁定背景滚动（手机端用 position:fixed + top 偏移，关闭后恢复原位置）
+var __pageScrollY = 0;
+function lockPageScroll() {
+    if (document.body.classList.contains('modal-open')) return;
+    __pageScrollY = window.scrollY || window.pageYOffset || 0;
+    document.body.style.top = -__pageScrollY + 'px';
+    document.body.classList.add('modal-open');
+}
+function unlockPageScroll() {
+    if (!document.body.classList.contains('modal-open')) return;
+    document.body.classList.remove('modal-open');
+    document.body.style.top = '';
+    window.scrollTo(0, __pageScrollY);
+}
+
 // ====== Toast 提示 ======
 function showToast(message, type) {
     type = type || 'success';

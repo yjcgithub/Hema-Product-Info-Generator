@@ -82,6 +82,22 @@ CREATE TABLE IF NOT EXISTS ums_records (
   message TEXT NOT NULL DEFAULT '',
   ip      TEXT NOT NULL DEFAULT ''
 );
+
+-- 库存 / 补货查询明细（id 越大越新；最多保留 5000 条）
+-- type: stock=库存查询 | replenish=补货查询
+CREATE TABLE IF NOT EXISTS query_logs (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  time      TEXT NOT NULL,
+  type      TEXT NOT NULL DEFAULT 'stock',
+  input     TEXT NOT NULL DEFAULT '',
+  sku_code  TEXT NOT NULL DEFAULT '',
+  sku_name  TEXT NOT NULL DEFAULT '',
+  dept_name TEXT NOT NULL DEFAULT '',
+  detail    TEXT NOT NULL DEFAULT '',
+  result    TEXT NOT NULL DEFAULT '',
+  ip        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_query_logs_type_id ON query_logs(type, id);
 `);
 
 // 迁移：老库的 products 表补 deptName 列（SQLite 的 ADD COLUMN 无 IF NOT EXISTS，先探测）

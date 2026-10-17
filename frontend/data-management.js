@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -129,7 +129,11 @@ const dom = {
     diffRemovedCount: document.getElementById('diffRemovedCount'),
     diffChangedCount: document.getElementById('diffChangedCount'),
     diffTableHead: document.getElementById('diffTableHead'),
-    diffTableBody: document.getElementById('diffTableBody')
+    diffTableBody: document.getElementById('diffTableBody'),
+    featureStockQuery: document.getElementById('featureStockQuery'),
+    featureReplenishQuery: document.getElementById('featureReplenishQuery'),
+    featureSaveBtn: document.getElementById('featureSaveBtn'),
+    featureStatus: document.getElementById('featureStatus')
 };
 
 // ====== 初始化 ======
@@ -362,6 +366,7 @@ function bindEvents() {
     dom.exportBtn.addEventListener('click', exportData);
     dom.exportExcelBtn.addEventListener('click', exportExcel);
     dom.snapRefreshBtn.addEventListener('click', loadSnapshots);
+    if (dom.featureSaveBtn) dom.featureSaveBtn.addEventListener('click', saveFeatureSettings);
     dom.snapDiffCloseBtn.addEventListener('click', function() {
         dom.snapDiffSection.style.display = 'none';
     });
@@ -466,6 +471,7 @@ function enterManagePanel() {
     loadSnapshots();
     loadBlacklist();
     loadAnnouncementAdmin();
+    loadFeatureSettings();
     applyUmsVisibility();
 }
 
@@ -1785,6 +1791,44 @@ function formatFileSize(bytes) {
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+// ====== 功能开关 ======
+function loadFeatureSettings() {
+    if (!dom.featureStockQuery || !dom.featureReplenishQuery) return;
+    apiFetch('/features').then(r => r.json()).then(data => {
+        if (!data.success) throw data;
+        const flags = data.data || {};
+        dom.featureStockQuery.checked = flags.stockQuery !== false;
+        dom.featureReplenishQuery.checked = flags.replenishQuery !== false;
+        if (dom.featureStatus) {
+            dom.featureStatus.textContent = '当前：库存查询' + (flags.stockQuery !== false ? '开启' : '关闭') +
+                '，补货查询' + (flags.replenishQuery !== false ? '开启' : '关闭');
+        }
+    }).catch(() => {
+        if (dom.featureStatus) dom.featureStatus.textContent = '开关状态加载失败';
+    });
+}
+
+function saveFeatureSettings() {
+    const body = {
+        stockQuery: !!(dom.featureStockQuery && dom.featureStockQuery.checked),
+        replenishQuery: !!(dom.featureReplenishQuery && dom.featureReplenishQuery.checked)
+    };
+    if (dom.featureSaveBtn) dom.featureSaveBtn.disabled = true;
+    apiFetch('/features', { method: 'PUT', body, auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || '保存失败');
+            loadFeatureSettings();
+            showToast('功能开关已保存', 'success');
+        })
+        .catch(err => {
+            showToast('保存失败：' + (err.message || '未知错误'), 'error');
+        })
+        .finally(() => {
+            if (dom.featureSaveBtn) dom.featureSaveBtn.disabled = false;
+        });
 }
 
 // ====== 快照管理 ======

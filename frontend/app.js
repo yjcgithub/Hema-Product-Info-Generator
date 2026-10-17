@@ -1,6 +1,24 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
+
+// 功能开关（由 /api/features 加载，默认开启；关闭后首页隐藏对应入口）
+let featureFlags = { stockQuery: true, replenishQuery: true };
+
+function loadFeatureFlags() {
+    fetch(API_BASE + '/features')
+        .then(r => r.json())
+        .then(res => {
+            if (!res || !res.success || !res.data) return;
+            featureFlags.stockQuery = res.data.stockQuery !== false;
+            featureFlags.replenishQuery = res.data.replenishQuery !== false;
+            if (!featureFlags.stockQuery && dom.stockQueryBtn) {
+                dom.stockQueryBtn.style.display = 'none';
+                dom.stockQueryBtn.onclick = null;
+            }
+        })
+        .catch(() => {});
+}
 
 // ====== Z码（折扣条码）工具函数 ======
 // isZCode / parseZCode / parseZCodeOld/Short/New / buildZCode / Z_CODE_REGEX
@@ -34,6 +52,17 @@ const dom = {
     qrcodeArea: document.getElementById('qrcodeArea')
 };
 
+// 解析 JSON 响应：后端未部署新接口/网关返回 HTML 时，替换为可读错误
+function parseJsonResponse(response) {
+    return response.text().then(text => {
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            throw new Error('接口返回异常（HTTP ' + response.status + '），请确认后端服务已更新');
+        }
+    });
+}
+
 // --- 初始化 ---
 document.addEventListener('DOMContentLoaded', function () {
     loadHistory();
@@ -45,6 +74,7 @@ document.addEventListener('DOMContentLoaded', function () {
     checkVersionUpdate();
     reportPageView();
     reportVisitor();
+    loadFeatureFlags();
     initCodeFormatCheck();
 });
 
@@ -151,7 +181,7 @@ function renderUmsResultDropdown(items) {
     dom.productDropdown.innerHTML = items.map((p, index) => `
         <div class="product-dropdown-item barcode-item ums-result-item" style="animation-delay: ${index * 0.05}s">
             <div class="barcode-item-top">
-                <span class="barcode-item-barcode">${highlightKeyword(p.barcode, keyword)}</span>
+                <span class="barcode-item-barcode">${highlightKeyword(p.barcode || p.code, keyword)}</span>
                 <span class="ums-result-tag">UMS</span>
             </div>
             <div class="barcode-item-name">${highlightKeyword(p.name, keyword)} · ${p.code}</div>
@@ -171,7 +201,8 @@ function importAndSelectUms(product) {
     fetch(API_BASE + '/products/ums-fetch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: product.barcode })
+        // 新门户 SKU 接口不返回条码：没有条码时用商品编码检索，后端会回查条码
+        body: JSON.stringify({ input: product.barcode || product.code })
     })
         .then(response => response.json())
         .then(res => {
@@ -460,7 +491,7 @@ function generateBarcode(skipZEditor) {
 
     if (!skipZEditor && isZCode(code)) {
         if (dom.barcodeSourceBtn) dom.barcodeSourceBtn.style.display = 'none';
-        hideStockQueryButton();
+        hideProductActionButtons();
         showZCodeEditor(code);
         return;
     }
@@ -523,29 +554,29 @@ function displayProductInfo(result, inputCode) {
                 <span class="product-value product-name">${result.product.name}</span>
             </div>
         `;
-        setStockQueryButton(result);
+        setProductActionButtons(result);
     } else {
         renderProductNotFound();
     }
 }
 
-// 库存查询按钮（位于「用商品编码/条码生成」按钮右侧）：有商品时显示并绑定当前商品
-function setStockQueryButton(result) {
-    const btn = dom.stockQueryBtn;
-    if (!btn) return;
-    if (!result || !result.product) {
-        hideStockQueryButton();
-        return;
+// 条码区操作按钮（「库存查询」）：有商品且功能开启时显示并绑定当前商品
+function setProductActionButtons(result) {
+    const hasProduct = !!(result && result.product);
+    const enabled = hasProduct && featureFlags.stockQuery;
+    if (dom.stockQueryBtn) {
+        dom.stockQueryBtn.style.display = enabled ? '' : 'none';
+        dom.stockQueryBtn.onclick = null;
+        if (enabled) {
+            dom.stockQueryBtn.onclick = () => openStockQueryModal(result.product, result.relatedBarcodes);
+        }
     }
-    btn.style.display = '';
-    btn.onclick = () => openStockQueryModal(result.product, result.relatedBarcodes);
 }
 
-function hideStockQueryButton() {
-    const btn = dom.stockQueryBtn;
-    if (!btn) return;
-    btn.style.display = 'none';
-    btn.onclick = null;
+function hideProductActionButtons() {
+    if (!dom.stockQueryBtn) return;
+    dom.stockQueryBtn.style.display = 'none';
+    dom.stockQueryBtn.onclick = null;
 }
 
 // ====== 库存查询：条码区「库存查询」按钮 → 弹窗展示 ======
@@ -584,6 +615,12 @@ function openStockQueryModal(product, relatedBarcodes) {
                     ${name ? `<div class="product-item"><span class="product-label">商品名称：</span><span class="product-value product-name">${escapeHtml(name)}</span></div>` : ''}
                 </div>
                 <div class="stock-result">正在查询…</div>
+                ${featureFlags.replenishQuery ? `
+                <div class="replenish-embed">
+                    <div class="replenish-embed-title">补货查询</div>
+                    ${replenishFiltersHtml()}
+                    <div class="replenish-result" style="display:none;"></div>
+                </div>` : ''}
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn-modal btn-cancel">关闭</button>
@@ -591,11 +628,14 @@ function openStockQueryModal(product, relatedBarcodes) {
         </div>
     `;
     document.body.appendChild(overlay);
+    // 锁定背景页面滚动，避免弹窗内滑动时带动主界面
+    lockPageScroll();
 
     const onEsc = e => { if (e.key === 'Escape') close(); };
     function close() {
         document.removeEventListener('keydown', onEsc);
         overlay.remove();
+        unlockPageScroll();
     }
     overlay.querySelector('.btn-cancel').addEventListener('click', close);
     overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
@@ -603,11 +643,14 @@ function openStockQueryModal(product, relatedBarcodes) {
 
     const resultBox = overlay.querySelector('.stock-result');
     fetch(API_BASE + '/products/ums-stock?input=' + encodeURIComponent(query))
-        .then(response => response.json())
+        .then(parseJsonResponse)
         .then(res => renderStockResult(resultBox, res, deptName))
         .catch(error => {
             resultBox.innerHTML = '<div class="stock-empty">查询失败：' + escapeHtml(error.message || '网络异常') + '</div>';
         });
+
+    // 补货查询直接嵌在库存弹窗底部，点击「查询」后再展开结果（功能关闭时不渲染）
+    if (featureFlags.replenishQuery) initReplenishQuery(overlay, p);
 }
 
 // 渲染库存结果：{success, data:{skuCode, shopCode, departmentCode, isSaleList[], noSaleList[]}}
@@ -630,7 +673,8 @@ function renderStockResult(box, res, deptName) {
         box.innerHTML = stockEmpty('该商品暂无库存数据');
         return;
     }
-    const deptLabel = String(deptName || '').trim() || (data.departmentCode ? String(data.departmentCode) : '');
+    // 部门优先用后端反查出的名称，其次商品库名称；都没有时不展示编码
+    const deptLabel = String((res && res.deptName) || deptName || '').trim();
     const meta = [
         data.shopCode ? '门店 ' + data.shopCode : '',
         deptLabel ? '部门 ' + deptLabel : ''
@@ -666,10 +710,149 @@ function stockTable(title, list) {
         '</tbody></table></div></div>';
 }
 
+// ====== 补货查询：条码区「补货查询」按钮 → 弹窗（日期区间 + 状态筛选） ======
+// 数据来源：后端 GET /api/products/ums-replenish?input=&from=&to=&status=
+const REPLENISH_STATUS_OPTIONS = [
+    { code: '11', label: '已下发', checked: true },
+    { code: '100', label: '待处理', checked: true },
+    { code: '300', label: '处理中', checked: true },
+    { code: '900', label: '已完成', checked: true },
+    { code: '999', label: '已关闭', checked: false }
+];
+
+// 北京时间的 YYYY-MM-DD（日期筛选默认值）
+function todayDateStr() {
+    const utcMs = Date.now() + new Date().getTimezoneOffset() * 60000;
+    const bj = new Date(utcMs + 8 * 3600000);
+    const pad = n => String(n).padStart(2, '0');
+    return bj.getFullYear() + '-' + pad(bj.getMonth() + 1) + '-' + pad(bj.getDate());
+}
+
+// 补货筛选区（嵌入库存查询弹窗底部）
+function replenishFiltersHtml() {
+    const today = todayDateStr();
+    return `
+        <div class="replenish-filters">
+            <div class="rp-row">
+                <span class="rp-label">需求日期</span>
+                <input type="date" class="rp-from" value="${today}">
+                <span class="rp-tilde">~</span>
+                <input type="date" class="rp-to" value="${today}">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">状态</span>
+                <div class="rp-status">
+                    ${REPLENISH_STATUS_OPTIONS.map(o => `<label class="rp-check"><input type="checkbox" value="${o.code}"${o.checked ? ' checked' : ''}><span>${o.label}</span></label>`).join('')}
+                </div>
+            </div>
+            <div class="rp-row rp-actions">
+                <button type="button" class="rp-query-btn">查询</button>
+            </div>
+        </div>
+    `;
+}
+
+// 绑定补货查询：点击「查询」后才展开结果区
+function initReplenishQuery(root, product) {
+    if (!root) return;
+    const p = product || {};
+    const query = String(p.code || p.barcode || '').trim();
+    const resultBox = root.querySelector('.replenish-result');
+    const queryBtn = root.querySelector('.rp-query-btn');
+    if (!query || !resultBox || !queryBtn) return;
+
+    queryBtn.addEventListener('click', () => {
+        const from = root.querySelector('.rp-from').value || todayDateStr();
+        const to = root.querySelector('.rp-to').value || from;
+        const statuses = Array.prototype.map.call(
+            root.querySelectorAll('.rp-status input:checked'),
+            i => i.value
+        );
+        resultBox.style.display = '';
+        if (from > to) { resultBox.innerHTML = stockEmpty('开始日期不能晚于结束日期'); return; }
+        if (!statuses.length) { resultBox.innerHTML = stockEmpty('请至少选择一个状态'); return; }
+        queryBtn.disabled = true;
+        resultBox.innerHTML = '正在查询…';
+        fetch(API_BASE + '/products/ums-replenish?input=' + encodeURIComponent(query) +
+              '&from=' + encodeURIComponent(from) +
+              '&to=' + encodeURIComponent(to) +
+              '&status=' + encodeURIComponent(statuses.join(',')))
+            .then(parseJsonResponse)
+            .then(res => renderReplenishResult(resultBox, res))
+            .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
+            .finally(() => { queryBtn.disabled = false; });
+    });
+}
+
+// 渲染补货结果：{success, found, from, to, total, items[]}
+function renderReplenishResult(box, res) {
+    if (!box) return;
+    if (!res || res.success === false) {
+        box.innerHTML = stockEmpty((res && res.message) || '查询失败');
+        return;
+    }
+    if (!res.found) {
+        box.innerHTML = stockEmpty(res.message || '暂无补货记录');
+        return;
+    }
+    const items = Array.isArray(res.items) ? res.items : [];
+    if (items.length === 0) {
+        box.innerHTML = stockEmpty('暂无补货记录');
+        return;
+    }
+    const meta = [res.from + ' ~ ' + res.to, '共 ' + (res.total || items.length) + ' 条'].join(' · ');
+    box.innerHTML = '<div class="stock-meta">' + escapeHtml(meta) + '</div>' + replenishCards(items);
+    const toggle = box.querySelector('.rp-toggle');
+    if (toggle) {
+        toggle.addEventListener('click', () => {
+            const expanded = box.classList.toggle('rp-expanded');
+            toggle.textContent = expanded ? '收起其余 ' + (items.length - 1) + ' 条' : '展开其余 ' + (items.length - 1) + ' 条';
+        });
+    }
+}
+
+// 补货单卡片：默认只显示第一条，其余折叠
+function replenishCards(list) {
+    const arr = list || [];
+    const cards = arr.map(it => {
+        const from = String(it.fromCabinetCode || '').trim() || '—';
+        const to = String(it.toCabinetCode || '').trim() || '—';
+        // 已下发的任务尚未执行，没有实际数，展示计划补货量（应补数量）
+        const dispatched = String(it.taskStatus || '').trim() === '已下发';
+        const qty = replenishQty(dispatched ? it.planQuantity : it.actualQuantity);
+        const qtyLabel = dispatched ? '应补数量' : '数量';
+        const info = (label, value) => '<div class="rp-info-item">' +
+            '<span class="rp-info-label">' + escapeHtml(label) + '</span>' +
+            '<span class="rp-info-value">' + escapeHtml(value == null ? '' : String(value)) + '</span>' +
+            '</div>';
+        return '<div class="rp-card">' +
+            '<div class="rp-card-flow">' +
+            '<div class="rp-flow-item"><span class="rp-flow-value">' + escapeHtml(from) + '</span><span class="rp-flow-label">补出库位</span></div>' +
+            '<div class="rp-flow-item rp-flow-qty"><span class="rp-flow-value">' + escapeHtml(qty || '—') + '</span><span class="rp-flow-label">' + escapeHtml(qtyLabel) + '</span></div>' +
+            '<div class="rp-flow-item"><span class="rp-flow-value">' + escapeHtml(to) + '</span><span class="rp-flow-label">补入库位</span></div>' +
+            '</div>' +
+            '<div class="rp-card-rows">' +
+            '<div class="rp-info-row">' + info('操作人', it.drawOperatorName) + '</div>' +
+            '<div class="rp-info-row">' + info('任务领取', it.drawTime) + info('任务结束', it.finishTime) + '</div>' +
+            '<div class="rp-info-row">' + info('任务状态', it.taskStatus) + info('明细状态', it.umsTaskDetailStatus) + '</div>' +
+            '</div>' +
+            '</div>';
+    }).join('');
+    const toggle = arr.length > 1
+        ? '<button type="button" class="rp-toggle">展开其余 ' + (arr.length - 1) + ' 条</button>'
+        : '';
+    return '<div class="replenish-cards">' + cards + '</div>' + toggle;
+}
+
+// 补货数量：去掉无意义的 .0（如 22.0 → 22）
+function replenishQty(raw) {
+    return raw == null ? '' : String(raw).trim().replace(/\.0+$/, '');
+}
+
 // 未匹配到商品
 function renderProductNotFound() {
     dom.productInfo.innerHTML = '<div class="product-not-found">未找到匹配的商品信息</div>';
-    hideStockQueryButton();
+    hideProductActionButtons();
 }
 
 // 条码生成内容切换：'barcode' 用商品条码（输入内容）生成 | 'code' 用商品编码生成（偏好记忆）
@@ -692,7 +875,7 @@ function applyBarcodeSource() {
     if (!dom.barcodeSourceBtn) return;
     if (!lastGenContext || !lastGenContext.result || !lastGenContext.result.product) {
         dom.barcodeSourceBtn.style.display = 'none';
-        hideStockQueryButton();
+        hideProductActionButtons();
         return;
     }
     const product = lastGenContext.result.product;
@@ -987,7 +1170,7 @@ function restoreFromHistory(code, item) {
 
     if (isZCode(code)) {
         if (dom.barcodeSourceBtn) dom.barcodeSourceBtn.style.display = 'none';
-        hideStockQueryButton();
+        hideProductActionButtons();
         showZCodeEditor(code);
         return;
     }

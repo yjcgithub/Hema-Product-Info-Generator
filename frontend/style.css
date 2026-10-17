@@ -376,9 +376,20 @@ input[type="text"]:focus { border-color: #6a79f5; }
     color: #fff;
 }
 
-.stock-modal {
-    max-width: 560px;
+.modal.stock-modal {
+    max-width: 500px;
     box-sizing: border-box;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.modal.stock-modal .modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 
 .stock-product {
@@ -392,6 +403,7 @@ input[type="text"]:focus { border-color: #6a79f5; }
     color: var(--text-main);
     max-height: 45vh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
 }
 
@@ -416,6 +428,7 @@ input[type="text"]:focus { border-color: #6a79f5; }
 .stock-table-wrap {
     width: 100%;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
 }
 
@@ -459,9 +472,220 @@ input[type="text"]:focus { border-color: #6a79f5; }
     padding: 12px 0;
 }
 
+/* ====== 补货查询（嵌入库存查询弹窗底部） ====== */
+.replenish-embed {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.replenish-embed-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 10px;
+}
+
+.modal.stock-modal .replenish-result {
+    max-height: none;
+    overflow: visible;
+}
+
+.replenish-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed #eee;
+}
+
+.rp-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.rp-row.rp-actions {
+    margin-left: auto;
+}
+
+.rp-label {
+    color: #999;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.rp-tilde {
+    color: #999;
+}
+
+.replenish-filters input[type="date"] {
+    padding: 4px 6px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #333;
+    background: #fff;
+}
+
+.rp-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+}
+
+.rp-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: #333;
+    cursor: pointer;
+    user-select: none;
+}
+
+.rp-check input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: #15b1fe;
+}
+
+.rp-query-btn {
+    padding: 6px 18px;
+    font-size: 12px;
+    color: #fff;
+    background: var(--primary-gradient);
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.rp-query-btn:hover { opacity: 0.9; }
+.rp-query-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.replenish-result {
+    font-size: 12px;
+    color: var(--text-main);
+    max-height: 45vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* 补货单卡片：默认仅展示第一条，其余点击按钮展开 */
+.replenish-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.rp-card {
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #fff;
+    padding: 10px 12px;
+}
+
+.rp-card:not(:first-child) {
+    display: none;
+}
+
+.replenish-result.rp-expanded .rp-card {
+    display: block;
+}
+
+/* 首行：补出库位 / 数量 / 补入库位 */
+.rp-card-flow {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: end;
+    gap: 10px;
+    text-align: center;
+    padding: 2px 0 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px dashed #eee;
+}
+
+.rp-flow-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.rp-flow-value {
+    font-size: 17px;
+    font-weight: 700;
+    color: #333;
+    word-break: break-all;
+    letter-spacing: 0.5px;
+}
+
+.rp-flow-qty .rp-flow-value {
+    font-size: 20px;
+    color: #1890ff;
+    padding: 0 4px;
+}
+
+.rp-flow-label {
+    font-size: 11px;
+    color: #999;
+}
+
+/* 下方信息行：每行一到两栏 */
+.rp-card-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.rp-info-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+}
+
+.rp-info-item {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+.rp-info-label {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: #999;
+}
+
+.rp-info-value {
+    font-size: 13px;
+    color: #333;
+    word-break: break-all;
+}
+
+.rp-toggle {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    padding: 7px 12px;
+    font-size: 13px;
+    color: #1890ff;
+    background: transparent;
+    border: 1px dashed #e5e7eb;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.rp-toggle:hover { background: rgba(24, 144, 255, 0.06); }
+
 /* 「用商品编码/条码生成」与「库存查询」并排一行 */
 .barcode-source-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: stretch;
     justify-content: center;
     gap: 8px;
@@ -602,19 +826,19 @@ input[type="text"]:focus { border-color: #6a79f5; }
     opacity: 0;
 }
 
-/* 隐藏未选择时 WebKit 原生占位文字，避免与自定义提示重叠 */
-input[type="date"]:not(.has-value)::-webkit-datetime-edit-text,
-input[type="date"]:not(.has-value)::-webkit-datetime-edit-year-field,
-input[type="date"]:not(.has-value)::-webkit-datetime-edit-month-field,
-input[type="date"]:not(.has-value)::-webkit-datetime-edit-day-field {
+/* 隐藏未选择时 WebKit 原生占位文字，避免与自定义提示重叠（仅限时间条码页的日期控件） */
+.date-picker-input:not(.has-value)::-webkit-datetime-edit-text,
+.date-picker-input:not(.has-value)::-webkit-datetime-edit-year-field,
+.date-picker-input:not(.has-value)::-webkit-datetime-edit-month-field,
+.date-picker-input:not(.has-value)::-webkit-datetime-edit-day-field {
     color: transparent;
 }
 
 /* 已选择日期时显示日期文字 */
-input[type="date"].has-value::-webkit-datetime-edit-text,
-input[type="date"].has-value::-webkit-datetime-edit-year-field,
-input[type="date"].has-value::-webkit-datetime-edit-month-field,
-input[type="date"].has-value::-webkit-datetime-edit-day-field {
+.date-picker-input.has-value::-webkit-datetime-edit-text,
+.date-picker-input.has-value::-webkit-datetime-edit-year-field,
+.date-picker-input.has-value::-webkit-datetime-edit-month-field,
+.date-picker-input.has-value::-webkit-datetime-edit-day-field {
     color: #333;
 }
 
@@ -1096,7 +1320,14 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
     }
 
     /* 库存查询弹窗：适配手机（限高 + 内部滚动 + 表格横向滚动） */
-    .stock-modal {
+    body.modal-open {
+        position: fixed;
+        left: 0;
+        right: 0;
+        width: 100%;
+    }
+
+    .modal.stock-modal {
         width: 94%;
         max-width: 100%;
         max-height: 88vh;
@@ -1104,11 +1335,11 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
         flex-direction: column;
     }
 
-    .stock-modal .modal-body {
+    .modal.stock-modal .modal-body {
         flex: 1;
         min-height: 0;
-        display: flex;
-        flex-direction: column;
+        display: block;
+        overflow-y: auto;
     }
 
     .stock-product {
@@ -1117,11 +1348,42 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
         padding-bottom: 8px;
     }
 
-    .stock-result {
-        flex: 1;
+    .modal.stock-modal .stock-result,
+    .modal.stock-modal .replenish-result {
+        flex: none;
         min-height: 0;
         max-height: none;
-        overflow-y: auto;
+        overflow: visible;
+    }
+
+    /* 补货查询筛选区：手机上按钮占满一行，便于点按 */
+    .replenish-filters {
+        gap: 6px 10px;
+    }
+
+    .rp-row.rp-actions {
+        margin-left: 0;
+        width: 100%;
+    }
+
+    .rp-query-btn {
+        width: 100%;
+        padding: 9px 14px;
+        font-size: 14px;
+    }
+
+    /* 补货卡片：手机上信息行改为单列，避免时间/状态被挤压 */
+    .rp-info-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+
+    .rp-flow-value {
+        font-size: 15px;
+    }
+
+    .rp-flow-qty .rp-flow-value {
+        font-size: 18px;
     }
 
     .stock-table {
@@ -1292,6 +1554,11 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
 }
 
 /* ====== 登录弹窗 ====== */
+/* 弹窗打开时锁定背景滚动（手机端配合 app.js 的 top 偏移，兼容 iOS 且不跳回顶部） */
+body.modal-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
 .modal-overlay {
     position: fixed;
     top: 0; left: 0;
@@ -1764,17 +2031,6 @@ input[type="date"].has-value::-webkit-datetime-edit-day-field {
 
 @media screen and (max-width: 768px) {
     /* 手机端二维码缩小显示，避免过大 */
-    #qrcodeArea { max-width: 150px; }
+    #qrcodeArea { max-width: 120px; }
 
-    /* 手机端加大“二维码”复选框的触控与显示尺寸 */
-    .btn-generate-row { gap: 8px; }
-    .qrcode-check {
-        gap: 8px;
-        padding: 12px 2px;
-        font-size: 17px;
-    }
-    .qrcode-check input[type="checkbox"] {
-        width: 22px;
-        height: 22px;
-    }
 }

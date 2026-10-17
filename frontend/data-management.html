@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -67,6 +67,21 @@
             <!-- 浏览器自动填充陷阱字段（吸收密码管理器误填充） -->
             <input type="text" name="prevent-user" style="display:none" autocomplete="off" tabindex="-1" aria-hidden="true">
             <input type="password" name="prevent-pass" style="display:none" autocomplete="new-password" tabindex="-1" aria-hidden="true">
+
+            <!-- 功能开关 -->
+            <div class="section">
+                <h3>功能开关 <span class="hint">关闭后首页隐藏对应入口，并禁止调用相关接口</span></h3>
+                <div class="info-row" style="gap:16px;flex-wrap:wrap;">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
+                        <input type="checkbox" id="featureStockQuery" style="width:16px;height:16px;"> 库存查询
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
+                        <input type="checkbox" id="featureReplenishQuery" style="width:16px;height:16px;"> 补货查询
+                    </label>
+                    <button class="btn-primary btn-sm" id="featureSaveBtn" style="margin-left:auto">保存开关</button>
+                </div>
+                <div class="hint" id="featureStatus" style="margin-top:8px;">加载中...</div>
+            </div>
 
             <!-- 商品列表 -->
             <div class="section">

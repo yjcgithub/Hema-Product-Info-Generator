@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -250,6 +250,7 @@ let stats = {
   apiRequests: 0,
   barcodeQueries: 0,
   stockQueries: 0,
+  replenishQueries: 0,
   barcodeGenerated: 0,
   pageViews: {},
   apiEndpoints: {},
@@ -266,7 +267,7 @@ let stats = {
   }
 };
 
-const RESET_ALL_STATS_ITEMS = ['requests', 'visitors', 'barcode_queries', 'stock_queries', 'barcode_generation', 'errors', 'data_ops'];
+const RESET_ALL_STATS_ITEMS = ['requests', 'visitors', 'barcode_queries', 'stock_queries', 'replenish_queries', 'barcode_generation', 'errors', 'data_ops'];
 
 // ====== 条码生成记录（SQLite 存储，最多保留 5000 条；id 越大越新） ======
 const BARCODE_RECORDS_FILE = path.join(__dirname, 'barcode-records.json'); // 旧 JSON，仅用于首次导入
@@ -479,6 +480,7 @@ function pruneEmptyDailyStats() {
       (item.apiRequests || 0) > 0 ||
       (item.barcodeQueries || 0) > 0 ||
       (item.stockQueries || 0) > 0 ||
+      (item.replenishQueries || 0) > 0 ||
       (item.barcodeGenerated || 0) > 0 ||
       (item.errors || 0) > 0;
     if (!hasValue) delete stats.dailyStats[date];
@@ -507,6 +509,7 @@ function loadStats() {
         apiRequests: saved.apiRequests || 0,
         barcodeQueries: saved.barcodeQueries || 0,
         stockQueries: saved.stockQueries || 0,
+        replenishQueries: saved.replenishQueries || 0,
         barcodeGenerated: saved.barcodeGenerated || 0,
         pageViews: saved.pageViews || {},
         apiEndpoints: saved.apiEndpoints || {},
@@ -599,6 +602,7 @@ const SKIP_STATS_PATHS = [
   '/api/stats',
   '/api/stats/barcode',
   '/api/stats/barcode-records',
+  '/api/stats/query-records',
   '/api/stats/pageview',
   '/api/stats/visitor',
   '/api/stats/reset',
@@ -638,7 +642,7 @@ app.use((req, res, next) => {
   stats.totalRequests++;
 
   if (!stats.dailyStats[today]) {
-    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, barcodeGenerated: 0, errors: 0 };
+    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, replenishQueries: 0, barcodeGenerated: 0, errors: 0 };
   }
   stats.dailyStats[today].requests++;
 
@@ -673,6 +677,12 @@ app.use((req, res, next) => {
       stats.dailyStats[today].stockQueries = (stats.dailyStats[today].stockQueries || 0) + 1;
     }
 
+    // 补货查询统计（GET /api/products/ums-replenish：按商品编码查盒马补货单）
+    if (reqPath === '/api/products/ums-replenish') {
+      stats.replenishQueries++;
+      stats.dailyStats[today].replenishQueries = (stats.dailyStats[today].replenishQueries || 0) + 1;
+    }
+
     // 数据操作统计
     if (reqPath.includes('/import')) {
       stats.dataOps.import++;
@@ -695,7 +705,7 @@ app.use((req, res, next) => {
 
     if (status >= 400 && reqPath.startsWith('/api/')) {
       stats.errors.total++;
-      if (!stats.dailyStats[today]) stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, errors: 0 };
+      if (!stats.dailyStats[today]) stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, replenishQueries: 0, errors: 0 };
       stats.dailyStats[today].errors = (stats.dailyStats[today].errors || 0) + 1;
       if (status >= 500) {
         stats.errors.server++;
@@ -722,6 +732,7 @@ app.get('/api/stats', (req, res) => {
       apiRequests: stats.apiRequests,
       barcodeQueries: stats.barcodeQueries,
       stockQueries: stats.stockQueries,
+      replenishQueries: stats.replenishQueries,
       barcodeGenerated: stats.barcodeGenerated,
       pageViews: stats.pageViews,
       apiEndpoints: stats.apiEndpoints,
@@ -747,7 +758,7 @@ app.post('/api/stats/barcode', (req, res) => {
   setMeta('barcodeRecords:total', barcodeRecordsCount);
   const today = getTodayStr();
   if (!stats.dailyStats[today]) {
-    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, barcodeGenerated: 0, errors: 0 };
+    stats.dailyStats[today] = { requests: 0, apiRequests: 0, barcodeQueries: 0, stockQueries: 0, replenishQueries: 0, barcodeGenerated: 0, errors: 0 };
   }
   stats.dailyStats[today].barcodeGenerated = (stats.dailyStats[today].barcodeGenerated || 0) + 1;
 
@@ -851,6 +862,7 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
     apiRequests: stats.apiRequests,
     barcodeQueries: stats.barcodeQueries,
     stockQueries: stats.stockQueries,
+    replenishQueries: stats.replenishQueries,
     barcodeGenerated: stats.barcodeGenerated,
     errors: Object.assign({}, stats.errors),
     dataOps: Object.assign({}, stats.dataOps),
@@ -867,6 +879,7 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
       apiRequests: 0,
       barcodeQueries: 0,
       stockQueries: 0,
+      replenishQueries: 0,
       barcodeGenerated: 0,
       pageViews: {},
       apiEndpoints: {},
@@ -889,6 +902,7 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
     topGeneratedProductsCacheDirty = true;
     visitorIdsSet = new Set();
     dailyVisitorSets = {};
+    dbDelAllQueryLogs.run();
   } else {
     if (resetItems.includes('requests')) {
       stats.totalRequests = 0;
@@ -912,6 +926,12 @@ app.post('/api/stats/reset', requireAdmin, (req, res) => {
     if (resetItems.includes('stock_queries')) {
       stats.stockQueries = 0;
       zeroDailyStatsField('stockQueries');
+      dbDelQueryLogsByType.run('stock');
+    }
+    if (resetItems.includes('replenish_queries')) {
+      stats.replenishQueries = 0;
+      zeroDailyStatsField('replenishQueries');
+      dbDelQueryLogsByType.run('replenish');
     }
     if (resetItems.includes('barcode_generation')) {
       stats.barcodeGenerated = 0;
@@ -2184,6 +2204,38 @@ app.post('/api/auth/verify', requireAdmin, (req, res) => {
   res.json({ success: true, message: '口令正确' });
 });
 
+// ====== 功能开关（meta 持久化，默认开启） ======
+const FEATURE_META_KEYS = {
+  stockQuery: 'feature:stock_query',
+  replenishQuery: 'feature:replenish_query'
+};
+
+function getFeatureFlags() {
+  return {
+    stockQuery: getMeta(FEATURE_META_KEYS.stockQuery, '1') !== '0',
+    replenishQuery: getMeta(FEATURE_META_KEYS.replenishQuery, '1') !== '0'
+  };
+}
+
+// 公开：供首页读取开关状态（隐藏入口）
+app.get('/api/features', (req, res) => {
+  res.json({ success: true, data: getFeatureFlags() });
+});
+
+// 管理：保存开关（需鉴权）
+app.put('/api/features', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  if (typeof body.stockQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.stockQuery, body.stockQuery ? '1' : '0');
+  }
+  if (typeof body.replenishQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.replenishQuery, body.replenishQuery ? '1' : '0');
+  }
+  const flags = getFeatureFlags();
+  logAction(req, 'update_features', 'settings', flags);
+  res.json({ success: true, data: flags });
+});
+
 // ====== 公告（多公告系统） ======
 // 公告结构：{ id, enabled, mode: 'modal'|'banner', title, content, images: [url...], order, createdAt, updatedAt }
 const ANNOUNCEMENT_FILE = 'announcement.json';
@@ -2592,6 +2644,85 @@ function recordUmsLog(req, entry) {
   }
 }
 
+// ====== 库存 / 补货查询明细（query_logs 表，最多保留 5000 条） ======
+const MAX_QUERY_LOGS = 5000;
+const dbInsQueryLog = db.prepare(
+  'INSERT INTO query_logs (time, type, input, sku_code, sku_name, dept_name, detail, result, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+const dbPruneQueryLog = db.prepare(
+  'DELETE FROM query_logs WHERE id <= (SELECT MAX(id) FROM query_logs) - ?'
+);
+const dbDelQueryLogsByType = db.prepare('DELETE FROM query_logs WHERE type = ?');
+const dbDelAllQueryLogs = db.prepare('DELETE FROM query_logs');
+const dbSelQueryLogs = db.prepare(
+  `SELECT time, type, input, sku_code, sku_name, dept_name, detail, result, ip FROM query_logs
+   WHERE (@type = '' OR type = @type)
+     AND (@kw = '' OR input LIKE @kw ESCAPE '\\' OR sku_code LIKE @kw ESCAPE '\\'
+       OR sku_name LIKE @kw ESCAPE '\\' OR dept_name LIKE @kw ESCAPE '\\'
+       OR detail LIKE @kw ESCAPE '\\' OR result LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\')
+   ORDER BY id DESC LIMIT @limit OFFSET @offset`
+);
+const dbCntQueryLogs = db.prepare(
+  `SELECT COUNT(*) AS c FROM query_logs
+   WHERE (@type = '' OR type = @type)
+     AND (@kw = '' OR input LIKE @kw ESCAPE '\\' OR sku_code LIKE @kw ESCAPE '\\'
+       OR sku_name LIKE @kw ESCAPE '\\' OR dept_name LIKE @kw ESCAPE '\\'
+       OR detail LIKE @kw ESCAPE '\\' OR result LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\')`
+);
+
+let queryLogInsertCount = 0;
+function recordQueryLog(req, entry) {
+  try {
+    dbInsQueryLog.run(
+      new Date().toISOString(),
+      String(entry.type || 'stock'),
+      String(entry.input || ''),
+      String(entry.skuCode || ''),
+      String(entry.skuName || ''),
+      String(entry.deptName || ''),
+      String(entry.detail || ''),
+      String(entry.result || ''),
+      getClientIp(req)
+    );
+    queryLogInsertCount++;
+    if (queryLogInsertCount % 50 === 0) dbPruneQueryLog.run(MAX_QUERY_LOGS);
+  } catch (err) {
+    console.error('[query-log] 写入查询明细失败:', err.message);
+  }
+}
+
+function escapeLikeKeyword(keyword) {
+  return '%' + String(keyword).replace(/[\\%_]/g, c => '\\' + c) + '%';
+}
+
+// 查询明细（鉴权，?type=stock|replenish&page=&pageSize=&keyword=）
+app.get('/api/stats/query-records', requireAdmin, (req, res) => {
+  const typeRaw = String(req.query.type || '').trim();
+  const type = (typeRaw === 'stock' || typeRaw === 'replenish') ? typeRaw : '';
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+  const keyword = String(req.query.keyword || '').trim();
+  const kw = keyword ? escapeLikeKeyword(keyword) : '';
+
+  const total = dbCntQueryLogs.get({ type: type, kw: kw }).c;
+  const records = dbSelQueryLogs.all({
+    type: type,
+    kw: kw,
+    limit: pageSize,
+    offset: (page - 1) * pageSize
+  });
+  res.json({
+    success: true,
+    data: {
+      records: records,
+      total: total,
+      page: page,
+      pageSize: pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize))
+    }
+  });
+});
+
 // UMS 接口 IP 限流：每个接口同一 IP 每 5 秒最多 1 次（外部接口调用 + 写库保护）
 // 按接口分桶，避免「先 ums-search 再 ums-fetch」的正常流程被互相挤掉
 const UMS_RATE_WINDOW_MS = 5000;
@@ -2688,18 +2819,146 @@ app.get('/api/products/ums-stock', async (req, res) => {
   if (!input) {
     return res.status(400).json({ success: false, message: '请输入商品条码或编码' });
   }
+  if (!getFeatureFlags().stockQuery) {
+    return res.status(403).json({ success: false, message: '库存查询功能已关闭' });
+  }
   if (umsRateLimited(req, res, 'stock')) return;
 
   // deptNo 必须与商品实际所属部门一致：取本地商品库维护的「部门」按映射解析，
   // 未维护/未命中时由 queryStock 兜底为「其他部门」(540104)
   const local = productsStore.query(input);
   const deptName = (local && local.product && local.product.deptName) || '';
+  const skuCode = (local && local.product && local.product.code) || input;
+  const skuName = (local && local.product && local.product.name) || '';
 
   const result = await ums.queryStock(input, deptName);
   if (!result.ok) {
+    recordQueryLog(req, {
+      type: 'stock', input: input, skuCode: skuCode, skuName: skuName, deptName: deptName,
+      detail: deptName ? '部门 ' + deptName : '',
+      result: '失败：' + (result.message || '查询失败')
+    });
     return res.json({ success: true, found: false, message: result.message });
   }
-  res.json({ success: true, found: true, stock: result.stock });
+  const stockData = (result.stock && result.stock.data) || {};
+  // 部门展示：优先商品库维护的名称，其次按接口 departmentCode 反查，避免显示「部门 108」这类编码
+  const stockDeptName = deptName || ums.getDeptNameByCode(stockData.departmentCode);
+  const saleCount = Array.isArray(stockData.isSaleList) ? stockData.isSaleList.length : 0;
+  const noSaleCount = Array.isArray(stockData.noSaleList) ? stockData.noSaleList.length : 0;
+  recordQueryLog(req, {
+    type: 'stock', input: input, skuCode: skuCode, skuName: skuName, deptName: stockDeptName,
+    detail: [
+      stockData.shopCode ? '门店 ' + stockData.shopCode : '',
+      stockDeptName ? '部门 ' + stockDeptName : ''
+    ].filter(Boolean).join(' · '),
+    result: '可售 ' + saleCount + ' 条 · 不可售 ' + noSaleCount + ' 条'
+  });
+  res.json({ success: true, found: true, deptName: stockDeptName, stock: result.stock });
+});
+
+// 补货查询（公开，只读，不写库）：供首页「补货查询」按钮调用
+// 参数：input=商品编码/条码，from/to=YYYY-MM-DD（默认今天），status=逗号分隔的状态码（默认 100,300,900）
+// status 中 11=已下发（任务状态 taskStatus），100/300/900/999=操作状态（umsTaskDetailStatusList）
+const REPLENISH_STATUS_LABELS = {
+  '11': '已下发', '100': '待处理', '300': '处理中', '900': '已完成', '999': '已关闭'
+};
+app.get('/api/products/ums-replenish', async (req, res) => {
+  const input = String(req.query.input || '').trim();
+  if (!input) {
+    return res.status(400).json({ success: false, message: '请输入商品编码或条码' });
+  }
+  if (!getFeatureFlags().replenishQuery) {
+    return res.status(403).json({ success: false, message: '补货查询功能已关闭' });
+  }
+  if (umsRateLimited(req, res, 'replenish')) return;
+
+  // 接口的 skuCode 是商品编码：本地命中时优先用库里的编码，否则原样传入（也支持短条码）
+  const local = productsStore.query(input);
+  const skuCode = (local && local.product && local.product.code) || input;
+
+  const normDate = (v) => {
+    const s = String(v || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+  };
+  const today = getTodayStr();
+  const from = normDate(req.query.from) || today;
+  const to = normDate(req.query.to) || today;
+  if (from > to) {
+    return res.status(400).json({ success: false, message: '开始日期不能晚于结束日期' });
+  }
+
+  const rawStatus = String(req.query.status || '').trim();
+  const statusCodes = rawStatus
+    ? rawStatus.split(',').map(s => s.trim()).filter(s => /^\d+$/.test(s))
+    : ['100', '300', '900'];
+  const taskStatus = statusCodes.indexOf('11') >= 0 ? '11' : '';
+  const statusList = statusCodes.filter(s => s !== '11');
+  if (!statusList.length && !taskStatus) {
+    return res.status(400).json({ success: false, message: '请至少选择一个状态' });
+  }
+
+  const result = await ums.queryReplenish({
+    skuCode: skuCode,
+    from: from,
+    to: to,
+    statusList: statusList,
+    taskStatus: taskStatus,
+    pageSize: req.query.pageSize,
+    pageIndex: req.query.pageIndex
+  });
+  const statusText = statusCodes.map(c => REPLENISH_STATUS_LABELS[c] || c).join('/');
+  const logBase = {
+    type: 'replenish',
+    input: input,
+    skuCode: skuCode,
+    skuName: (local && local.product && local.product.name) || '',
+    deptName: (local && local.product && local.product.deptName) || '',
+    detail: from + ' ~ ' + to + ' · ' + statusText
+  };
+  if (!result.ok) {
+    recordQueryLog(req, Object.assign({}, logBase, { result: '失败：' + (result.message || '查询失败') }));
+    return res.json({ success: true, found: false, message: result.message });
+  }
+
+  // 仅回传页面需要的字段，避免响应过大
+  const items = result.items.map(it => ({
+    skuCode: it.skuCode || '',
+    skuName: it.skuName || '',
+    skuBarcode: it.skuBarcode || '',
+    deptName: it.deptName || '',
+    demandTime: it.demandTime || '',
+    drawTime: it.drawTime || '',
+    demandStatus: it.demandStatus || '',
+    taskStatus: it.taskStatus || '',
+    umsTaskDetailStatus: it.umsTaskDetailStatus || '',
+    type: it.type || '',
+    planQuantity: it.planQuantity == null ? '' : it.planQuantity,
+    actualQuantity: it.actualQuantity == null ? '' : it.actualQuantity,
+    fromCabinetCode: it.fromCabinetCode || '',
+    toCabinetCode: it.toCabinetCode || '',
+    drawOperatorName: it.drawOperatorName || '',
+    finishTime: it.finishTime || '',
+    outOfStock: it.outOfStock || '',
+    umsClosedReason: it.umsClosedReason || ''
+  }));
+
+  if (items.length === 0) {
+    recordQueryLog(req, Object.assign({}, logBase, { result: '无记录' }));
+    return res.json({ success: true, found: false, message: '该商品在所选日期/状态下暂无补货记录' });
+  }
+  // 本地库缺失时用首条结果的商品信息补全明细
+  if (!logBase.skuName && items[0].skuName) logBase.skuName = items[0].skuName;
+  if (!logBase.deptName && items[0].deptName) logBase.deptName = items[0].deptName;
+  recordQueryLog(req, Object.assign({}, logBase, { result: '共 ' + (result.total || items.length) + ' 条' }));
+  res.json({
+    success: true,
+    found: true,
+    skuCode: skuCode,
+    from: from,
+    to: to,
+    total: result.total,
+    items: items
+  });
 });
 
 // UMS 补录记录（鉴权）：分页 + 关键词搜索
@@ -2808,12 +3067,17 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST    /api/auth/verify      - 口令校验（兼容旧版）`);
   console.log(`  鉴权头: X-Admin-Token（推荐）或 X-Admin-Password（兼容）`);
   console.log('');
+  console.log('【功能开关】');
+  console.log(`  GET     /api/features         - 获取功能开关（公开，{stockQuery,replenishQuery}）`);
+  console.log(`  PUT     /api/features         - 设置功能开关 {stockQuery,replenishQuery}（鉴权）`);
+  console.log('');
   console.log('【统计接口】');
   console.log(`  GET     /api/stats            - 获取全部统计数据`);
   console.log(`  POST    /api/stats/pageview   - 页面访问上报`);
   console.log(`  POST    /api/stats/visitor    - 访客上报（设备指纹）`);
   console.log(`  POST    /api/stats/barcode    - 条码生成上报`);
   console.log(`  GET     /api/stats/barcode-records - 条码生成记录（鉴权，分页，?type=standard|weight|time|zcode 可按类型筛选）`);
+  console.log(`  GET     /api/stats/query-records - 库存/补货查询明细（鉴权，分页，?type=stock|replenish&keyword=）`);
   console.log(`  POST    /api/stats/reset      - 重置统计数据（鉴权）`);
   console.log('');
   console.log('【日志接口】');
@@ -2835,6 +3099,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST   /api/products/ums-fetch    - 本地查不到时从盒马 UMS 拉取并入库 {input}（公开，纯数字）`);
   console.log(`  GET    /api/products/ums-search   - 盒马 UMS 文本检索，返回候选列表（公开，?keyword=&limit=）`);
   console.log(`  GET    /api/products/ums-stock    - 盒马 UMS 库存查询（公开，?input=）`);
+  console.log(`  GET    /api/products/ums-replenish - 盒马补货查询（公开，?input=&from=&to=&status=）`);
   console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);
@@ -2870,13 +3135,17 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  SNAPSHOT_THROTTLE_SECONDS - 单条增删改的快照节流秒数（默认 300，导入不受限）`);
   console.log(`  LOG_RETENTION_DAYS   - 日志保留天数（默认 30）`);
   console.log(`  UMS_COOKIE_URL       - 盒马 UMS cookie 接口（默认 api.yjmc.xyz/hpe/api/ums/cookie）`);
-  console.log(`  UMS_ITEM_URL         - 盒马 UMS 商品查询接口（默认 ums.hemaos.com/base/itemManager/...）`);
+  console.log(`  UMS_ITEM_URL         - 盒马 UMS 商品查询接口（默认 fresh-board.hemaos.com/portalSkuInfo/listSkuInfo）`);
+  console.log(`  UMS_ITEM_PARAM       - 商品查询接口的关键词参数名（默认 skuName）`);
+  console.log(`  UMS_BARCODE_URL      - 条码补全接口（默认 ums.hemaos.com/.../querySearchItemWithCargoOwner.json）`);
   console.log(`  UMS_STOCK_URL        - 库存查询接口（默认 fresh-board.hemaos.com/stockoutOrder/findCurrentStocks）`);
   console.log(`  UMS_STOCK_PARAM      - 库存接口的 sku 参数名（默认 skuCode）`);
   console.log(`  UMS_STOCK_WAREHOUSE  - 库存接口的 warehouseCode（默认 20005）`);
   console.log(`  UMS_STOCK_DEPT       - 强制指定库存接口 deptNo（默认空；空则按商品「部门」映射，未维护→540104 其他部门）`);
   console.log(`  UMS_STOCK_COOKIE     - 库存接口 cookie 明文（优先；fresh-board 与商品接口不是同一套登录态）`);
   console.log(`  UMS_STOCK_COOKIE_URL - 库存 cookie 接口（返回 {cookie,backup}，未配 UMS_STOCK_COOKIE 时使用）`);
+  console.log(`  UMS_REPLENISH_URL    - 补货查询接口（默认 shop.hemaos.com/replenish/listPageOfPost）`);
+  console.log(`  UMS_REPLENISH_ORIGIN - 补货接口的 Origin/Referer（默认 portalpro.hemaos.com）`);
   console.log('');
   console.log('【生成 scrypt 哈希的示例】');
   console.log('  node -e "const c=require(\'crypto\');const s=c.randomBytes(16);const h=c.scryptSync(process.argv[1],s,32);console.log(\'scrypt$\'+s.toString(\'hex\')+\'$\'+h.toString(\'hex\'))" 你的口令');

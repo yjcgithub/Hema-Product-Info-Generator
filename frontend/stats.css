@@ -117,7 +117,7 @@ body {
 /* 概览卡片网格 */
 .overview-grid {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(8, 1fr);
     gap: 16px;
     margin-bottom: 20px;
 }
@@ -535,6 +535,14 @@ body {
     background: #f9f0ff;
     color: #722ed1;
 }
+.type-stock {
+    background: #f0f5ff;
+    color: #1d39c4;
+}
+.type-replenish {
+    background: #e6fffb;
+    color: #08979c;
+}
 
 /* 面板头部右侧操作区（入口按钮 + 副标题） */
 .panel-header-right {
@@ -717,6 +725,19 @@ body {
     z-index: 10000;
     animation: fadeIn 0.2s ease;
 }
+/* 弹窗打开时锁定背景滚动（手机端配合 common.js 的 top 偏移，兼容 iOS） */
+body.modal-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+@media screen and (max-width: 768px) {
+    body.modal-open {
+        position: fixed;
+        left: 0;
+        right: 0;
+        width: 100%;
+    }
+}
 .modal {
     background: #fff;
     border-radius: 12px;
@@ -790,6 +811,17 @@ body {
 }
 .reset-modal {
     max-width: 560px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+}
+.reset-modal .modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 .reset-modal-tip {
     font-size: 13px;

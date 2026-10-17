@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -107,6 +107,14 @@
                 </div>
                 <div class="metric-value" id="stockQueries">-</div>
                 <div class="metric-trend">实时库存查询次数</div>
+            </div>
+            <div class="metric-card metric-cyan">
+                <div class="metric-top">
+                    <span class="metric-label">补货查询</span>
+                    <div class="metric-icon">🚚</div>
+                </div>
+                <div class="metric-value" id="replenishQueries">-</div>
+                <div class="metric-trend">补货单查询次数</div>
             </div>
             <div class="metric-card metric-orange">
                 <div class="metric-top">
@@ -247,12 +255,13 @@
                                 <th class="col-num">API 请求</th>
                                 <th class="col-num">条码查询</th>
                                 <th class="col-num">库存查询</th>
+                                <th class="col-num">补货查询</th>
                                 <th class="col-num">条码生成</th>
                                 <th class="col-num">错误数</th>
                             </tr>
                         </thead>
                         <tbody id="dailyTable">
-                            <tr><td colspan="8" class="empty-tip">加载中...</td></tr>
+                            <tr><td colspan="9" class="empty-tip">加载中...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -306,6 +315,50 @@
                     <span class="page-info" id="barcodePageInfo">第 1 / 1 页</span>
                     <button class="btn btn-sm btn-outline" id="barcodeNextBtn" disabled>下一页</button>
                     <select class="page-size-select" id="barcodePageSize">
+                        <option value="20">20 条/页</option>
+                        <option value="50">50 条/页</option>
+                        <option value="100">100 条/页</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- 库存 / 补货查询明细 -->
+        <div class="panel">
+            <div class="panel-header">
+                <h3>查询明细</h3>
+                <span class="panel-sub" id="queryRecordsSub">库存 / 补货查询记录</span>
+            </div>
+            <div class="panel-body">
+                <div class="record-filter" id="queryTypeFilter" style="display:none;">
+                    <button type="button" class="filter-chip active" data-type="">全部</button>
+                    <button type="button" class="filter-chip" data-type="stock">库存查询</button>
+                    <button type="button" class="filter-chip" data-type="replenish">补货查询</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>类型</th>
+                                <th>查询内容</th>
+                                <th>商品名称</th>
+                                <th>部门</th>
+                                <th>查询条件</th>
+                                <th>结果</th>
+                                <th>IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="queryRecordsTable">
+                            <tr><td colspan="8" class="empty-tip">需管理员登录后查看</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="queryRecordsPagination" style="display:none;">
+                    <button class="btn btn-sm btn-outline" id="queryPrevBtn" disabled>上一页</button>
+                    <span class="page-info" id="queryPageInfo">第 1 / 1 页</span>
+                    <button class="btn btn-sm btn-outline" id="queryNextBtn" disabled>下一页</button>
+                    <select class="page-size-select" id="queryPageSize">
                         <option value="20">20 条/页</option>
                         <option value="50">50 条/页</option>
                         <option value="100">100 条/页</option>
@@ -427,6 +480,13 @@
                             <span class="reset-option-main">
                                 <span class="reset-option-title">库存查询统计</span>
                                 <span class="reset-option-desc">库存查询总次数与每日库存查询</span>
+                            </span>
+                        </label>
+                        <label class="reset-option">
+                            <input type="checkbox" name="resetItem" value="replenish_queries" checked>
+                            <span class="reset-option-main">
+                                <span class="reset-option-title">补货查询统计</span>
+                                <span class="reset-option-desc">补货查询总次数与每日补货查询</span>
                             </span>
                         </label>
                         <label class="reset-option">

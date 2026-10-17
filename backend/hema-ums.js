@@ -8,7 +8,23 @@
  * 否则 UMS 会返回登录页 HTML。
  */
 const COOKIE_URL = process.env.UMS_COOKIE_URL || 'https://api.yjmc.xyz/hpe/api/ums/cookie';
-const ITEM_URL = process.env.UMS_ITEM_URL || 'https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json';
+// 商品信息接口（fresh-board 门户 SKU 列表）：关键词参数默认 skuName，其余为固定查询参数
+const ITEM_URL = process.env.UMS_ITEM_URL || 'https://fresh-board.hemaos.com/portalSkuInfo/listSkuInfo';
+const ITEM_PARAM = process.env.UMS_ITEM_PARAM || 'skuName';
+const ITEM_FIXED_PARAMS = [
+  ['pageSize', '50'],
+  ['searchType', '1'],
+  ['sortField', '4'],
+  ['deptNo', ''],
+  ['desc', 'true'],
+  ['pageIndex', '1']
+];
+// 条码补全接口（旧 UMS）：新门户接口不返回条码，缺失时按 skuCode 回查一次
+const BARCODE_URL = process.env.UMS_BARCODE_URL || 'https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json';
+// 补货单查询接口（shop 子系统）：POST JSON，需把 cookie 里的 X-XSRF-TOKEN 同时放进 xsrf-token 头
+const REPLENISH_URL = process.env.UMS_REPLENISH_URL || 'https://shop.hemaos.com/replenish/listPageOfPost';
+const REPLENISH_ORIGIN = process.env.UMS_REPLENISH_ORIGIN || 'https://portalpro.hemaos.com';
+const REPLENISH_STATUS_DEFAULT = ['100', '300', '900'];
 // 库存接口（fresh-board）：与商品接口不是同一套登录态，cookie 来源单独配置
 const STOCK_URL = process.env.UMS_STOCK_URL || 'https://fresh-board.hemaos.com/stockoutOrder/findCurrentStocks';
 const STOCK_PARAM = process.env.UMS_STOCK_PARAM || 'skuCode';
@@ -95,6 +111,31 @@ function withParam(url, key, val) {
   return `${url}${url.includes('?') ? '&' : '?'}${encodeURIComponent(key)}=${encodeURIComponent(val)}`;
 }
 
+// 设置查询参数（已存在则替换值）：商品接口允许直接配完整示例 URL，但 skuName 必须按本次输入覆盖
+function setParam(url, key, val) {
+  const escaped = String(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`([?&])${escaped}=[^&]*`);
+  const pair = `${encodeURIComponent(key)}=${encodeURIComponent(val == null ? '' : val)}`;
+  if (re.test(url)) return url.replace(re, `$1${pair}`);
+  return `${url}${url.includes('?') ? '&' : '?'}${pair}`;
+}
+
+// 部门代码 → 名称（库存映射表的反向查找，用于接口只返回 deptNo 时回填部门名）
+const DEPT_NO_TO_NAME = Object.keys(STOCK_DEPT_MAP).reduce((acc, name) => {
+  acc[STOCK_DEPT_MAP[name]] = name;
+  return acc;
+}, {});
+
+/**
+ * 由部门代码（如库存接口返回的 departmentCode）反查部门名称
+ * @param {string} deptNo 部门代码
+ * @returns {string} 部门名称，未命中返回空字符串
+ */
+function getDeptNameByCode(deptNo) {
+  const key = String(deptNo == null ? '' : deptNo).trim();
+  return key ? (DEPT_NO_TO_NAME[key] || '') : '';
+}
+
 /**
  * 由商品部门名称解析库存接口的 deptNo
  * ① 配置了 UMS_STOCK_DEPT 时固定用它；② 命中 STOCK_DEPT_MAP；③ 否则用「其他部门」540104
@@ -107,9 +148,63 @@ function resolveStockDeptNo(deptName) {
 }
 
 /**
+ * 从接口响应中定位 SKU 数组（兼容 list / records / rows / info 等常见包裹）
+ * 返回 null 表示结构未识别；返回空数组表示接口正常但没有数据
+ */
+function extractSkuList(data) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return null;
+  const candidates = [
+    data.data && data.data.dataList,
+    data.data && data.data.list,
+    data.data && data.data.records,
+    data.data && data.data.rows,
+    data.data && data.data.items,
+    data.data && data.data.data,
+    data.dataList,
+    data.list,
+    data.records,
+    data.rows,
+    data.items,
+    data.info,
+    data.result && data.result.list,
+    data.result && data.result.records
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    if (Array.isArray(candidates[i])) return candidates[i];
+  }
+  return null;
+}
+
+// 按候选字段名取值（空串/undefined/null 视为未命中）
+function pickField(raw, keys) {
+  for (let i = 0; i < keys.length; i++) {
+    const v = raw && raw[keys[i]];
+    if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
+  }
+  return '';
+}
+
+// 单条 SKU → 商品库字段（部门优先取名称，只有 deptNo 时按映射表反查）
+function toSkuItem(raw) {
+  let deptName = pickField(raw, ['deptName', 'departmentName', 'deptNm', 'dept']);
+  if (!deptName) {
+    const deptNo = pickField(raw, ['deptNo', 'deptCode', 'departmentCode']);
+    if (deptNo && DEPT_NO_TO_NAME[deptNo]) deptName = DEPT_NO_TO_NAME[deptNo];
+  }
+  return {
+    barcode: pickField(raw, ['barcode', 'barCode', 'skuBarcode', 'itemBarcode']),
+    code: pickField(raw, ['skuCode', 'itemCode', 'code', 'goodsCode']),
+    name: pickField(raw, ['skuName', 'itemName', 'name', 'goodsName']),
+    deptName: deptName
+  };
+}
+
+/**
  * 调用盒马 UMS 检索商品（条码、编码或名称文本均可）
+ * 接口：{UMS_ITEM_URL}?pageSize=50&searchType=1&sortField=4&deptNo=&desc=true&{UMS_ITEM_PARAM}=<检索值>&pageIndex=1
  * @param {string} searchValue 检索值
- * @returns {Promise<{ok:boolean, items?:Array<{barcode:string,code:string,name:string}>, reason?:string, message?:string}>}
+ * @returns {Promise<{ok:boolean, items?:Array<{barcode:string,code:string,name:string,deptName:string}>, reason?:string, message?:string}>}
  */
 async function requestItems(searchValue) {
   const value = String(searchValue == null ? '' : searchValue).trim();
@@ -127,9 +222,14 @@ async function requestItems(searchValue) {
       return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
     }
 
+    // 固定参数（pageSize/searchType/...）+ 本次检索值；已配在 URL 里的同名参数会被覆盖
+    let url = ITEM_URL;
+    ITEM_FIXED_PARAMS.forEach(([k, v]) => { url = setParam(url, k, v); });
+    url = setParam(url, ITEM_PARAM, value);
+
     let res;
     try {
-      res = await fetchWithTimeout(`${ITEM_URL}?searchValue=${encodeURIComponent(value)}`, {
+      res = await fetchWithTimeout(url, {
         headers: {
           'Cookie': cookie,
           'User-Agent': UA,
@@ -148,25 +248,29 @@ async function requestItems(searchValue) {
     } catch (err) {
       // 返回 HTML 登录页说明 cookie 失效
       cachedCookie = null;
-      lastError = '盒马 UMS 返回非 JSON（cookie 可能已失效）';
+      lastError = '盒马 UMS 返回非 JSON（登录态可能已失效）';
       continue;
     }
 
-    if (!data || data.code !== 200 || !Array.isArray(data.info)) {
-      lastError = `盒马 UMS 返回异常（code=${data && data.code}）`;
+    const list = extractSkuList(data);
+    if (!list) {
+      const okFlag = data && (data.success === true || Number(data.code) === 200);
+      if (okFlag) return { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' };
+      cachedCookie = null;
+      lastError = `盒马 UMS 返回结构未识别（keys=${Object.keys(data || {}).slice(0, 8).join(',')}）`;
       continue;
     }
 
-    // 仅保留字段完整的商品（UMS 同时返回 barcode/code/name）
-    const items = data.info
-      .map(raw => ({
-        barcode: String((raw && raw.barcode) || '').trim(),
-        code: String((raw && raw.code) || '').trim(),
-        name: String((raw && raw.name) || '').trim()
-      }))
-      .filter(it => it.barcode && it.code && it.name);
-
+    // 新门户接口不返回条码，这里只要求编码+名称；条码由 queryItem() 补齐
+    const items = list.map(toSkuItem).filter(it => it.code && it.name);
     if (items.length === 0) {
+      if (list.length > 0) {
+        return {
+          ok: false,
+          reason: 'upstream',
+          message: `盒马 UMS 返回 ${list.length} 条但字段未识别（keys=${Object.keys(list[0] || {}).slice(0, 10).join(',')}）`
+        };
+      }
       return { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' };
     }
     return { ok: true, items };
@@ -176,9 +280,53 @@ async function requestItems(searchValue) {
 }
 
 /**
+ * 条码补全：调用旧 UMS 接口按编码/条码/名称检索，取第一条带条码的结果
+ * （新门户接口 listSkuInfo 不返回条码；失败一律返回 null，由调用方兜底）
+ * @param {string} searchValue 商品编码/条码/名称
+ * @returns {Promise<{barcode:string, code:string, name:string}|null>}
+ */
+async function fetchBarcode(searchValue) {
+  const value = String(searchValue == null ? '' : searchValue).trim();
+  if (!value) return null;
+  let cookie;
+  try {
+    cookie = await getCookie();
+  } catch (err) {
+    return null;
+  }
+  try {
+    const res = await fetchWithTimeout(`${BARCODE_URL}?searchValue=${encodeURIComponent(value)}`, {
+      headers: {
+        'Cookie': cookie,
+        'User-Agent': UA,
+        'Accept': 'application/json, text/plain, */*'
+      }
+    });
+    const data = JSON.parse(await res.text());
+    const list = Array.isArray(data && data.info) ? data.info
+      : (Array.isArray(data && data.data) ? data.data : []);
+    for (let i = 0; i < list.length; i++) {
+      const raw = list[i] || {};
+      const barcode = String(raw.barcode || '').trim();
+      if (barcode) {
+        return {
+          barcode: barcode,
+          code: String(raw.code || '').trim(),
+          name: String(raw.name || '').trim()
+        };
+      }
+    }
+  } catch (err) {
+    // 忽略：条码补全失败不影响主流程
+  }
+  return null;
+}
+
+/**
  * 按条码/编码查询单个商品（取第一条）
+ * 新门户接口不返回条码：先用旧接口按 skuCode 回查条码，查不到时若输入本身形如条码则直接采用
  * @param {string} searchValue 商品条码或编码（纯数字）
- * @returns {Promise<{ok:boolean, item?:{barcode:string,code:string,name:string}, reason?:string, message?:string}>}
+ * @returns {Promise<{ok:boolean, item?:{barcode:string,code:string,name:string,deptName:string}, reason?:string, message?:string}>}
  */
 async function queryItem(searchValue) {
   const value = String(searchValue == null ? '' : searchValue).trim();
@@ -187,7 +335,21 @@ async function queryItem(searchValue) {
   }
   const result = await requestItems(value);
   if (!result.ok) return result;
-  return { ok: true, item: result.items[0] };
+
+  const item = result.items[0];
+  if (!item.barcode) {
+    const bc = await fetchBarcode(item.code);
+    if (bc && bc.barcode) {
+      item.barcode = bc.barcode;
+      if (!item.name && bc.name) item.name = bc.name;
+    } else if (/^\d{8,14}$/.test(value) && value !== item.code) {
+      item.barcode = value; // 输入本身就是条码
+    }
+  }
+  if (!item.barcode) {
+    return { ok: false, reason: 'barcode', message: '盒马 UMS 未返回该商品条码，无法补录；请改用商品条码查询' };
+  }
+  return { ok: true, item };
 }
 
 /**
@@ -299,5 +461,139 @@ async function queryStock(searchValue, deptName) {
   return { ok: false, reason: lastReason, message: lastError };
 }
 
-module.exports = { queryItem, searchItems, queryStock };
+/**
+ * 从 Cookie 串里取某个键的值（原样解码，用于把 X-XSRF-TOKEN 同步到 xsrf-token 头）
+ */
+function cookieValue(cookie, key) {
+  const m = String(cookie || '').match(new RegExp(`(?:^|;\\s*)${key}=([^;]*)`));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+/**
+ * 查询补货单（shop 子系统，只读）
+ *
+ * 接口：POST {UMS_REPLENISH_URL}，body
+ *   { pageSize, pageIndex, demandTimeFrom, demandTimeTo, statusList, umsTaskDetailStatusList, skuCode }
+ * 登录态：复用商品接口的共用 cookie，并把其中的 X-XSRF-TOKEN 同步到 xsrf-token 请求头。
+ * 实测：umsTaskDetailStatusList 才是有效筛选（100/300 待处理、900 已完成、999 已关闭）；
+ *       skuCode 可空（空则返回全店补货单），支持商品编码或短条码。
+ *
+ * @param {{skuCode?:string, from?:string, to?:string, statusList?:string[], taskStatus?:string, pageSize?:number, pageIndex?:number}} opts
+ * @returns {Promise<{ok:boolean, items?:Array, total?:number, reason?:string, message?:string}>}
+ */
+async function queryReplenish(opts) {
+  const options = opts || {};
+  const skuCode = String(options.skuCode == null ? '' : options.skuCode).trim();
+  const from = String(options.from || '').trim();
+  const to = String(options.to || '').trim();
+  // statusList 为操作状态（umsTaskDetailStatusList）；taskStatus 为任务状态（当前仅 11=已下发）
+  const statuses = (Array.isArray(options.statusList) ? options.statusList : REPLENISH_STATUS_DEFAULT)
+    .map(s => String(s).trim()).filter(s => /^\d+$/.test(s));
+  const taskStatus = /^\d+$/.test(String(options.taskStatus || '').trim())
+    ? String(options.taskStatus).trim()
+    : '';
+  const pageSize = Math.max(1, Math.min(200, parseInt(options.pageSize, 10) || 50));
+  const pageIndex = Math.max(1, parseInt(options.pageIndex, 10) || 1);
+
+  // 单次上游请求（含 cookie 失效重试一次）
+  async function postOnce(detailStatuses, task) {
+    let lastError = '补货查询失败';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let cookie;
+      try {
+        cookie = await getCookie(attempt > 0);
+      } catch (err) {
+        return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
+      }
+
+      const headers = {
+        'accept': 'application/json, text/plain, */*',
+        'content-type': 'application/json;charset=UTF-8',
+        'Cookie': cookie,
+        'Origin': REPLENISH_ORIGIN,
+        'Referer': `${REPLENISH_ORIGIN}/pages/replenishAndStock.html`,
+        'User-Agent': UA
+      };
+      const xsrf = cookieValue(cookie, 'X-XSRF-TOKEN');
+      if (xsrf) headers['xsrf-token'] = xsrf;
+
+      const payload = {
+        pageSize: pageSize,
+        pageIndex: pageIndex,
+        demandTimeFrom: from,
+        demandTimeTo: to,
+        statusList: detailStatuses,
+        umsTaskDetailStatusList: detailStatuses,
+        skuCode: skuCode
+      };
+      if (task) payload.taskStatus = task;
+
+      let res;
+      try {
+        res = await fetchWithTimeout(REPLENISH_URL, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        lastError = `请求补货接口失败：${err.message}`;
+        continue;
+      }
+
+      if (!res.ok) {
+        lastError = `补货接口 HTTP ${res.status}`;
+        continue;
+      }
+
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (err) {
+        cachedCookie = null;
+        lastError = '补货接口返回非 JSON（登录态可能已失效）';
+        continue;
+      }
+
+      if (data.success === false) {
+        return { ok: false, reason: 'upstream', message: data.message || data.errMsg || '补货接口返回异常' };
+      }
+      const d = data.data || {};
+      const items = Array.isArray(d.dataList) ? d.dataList : [];
+      return { ok: true, items: items, total: Number(d.totalCount) || items.length };
+    }
+    return { ok: false, reason: 'upstream', message: lastError };
+  }
+
+  // 操作状态与任务状态（已下发）在接口中是不同的筛选维度，需分别查询后合并
+  const requests = [];
+  if (statuses.length) requests.push({ statuses: statuses, task: '' });
+  if (taskStatus) requests.push({ statuses: [], task: taskStatus });
+
+  let all = [];
+  let total = 0;
+  let okAny = false;
+  let lastError = '补货查询失败';
+  for (const req of requests) {
+    const r = await postOnce(req.statuses, req.task);
+    if (!r.ok) { lastError = r.message; continue; }
+    okAny = true;
+    all = all.concat(r.items);
+    total += r.total;
+  }
+  if (!okAny) return { ok: false, reason: 'upstream', message: lastError };
+
+  const seen = {};
+  const items = all.filter(it => {
+    const key = it.taskId || it.optOrderNo ||
+      [it.skuCode, it.demandTime, it.fromCabinetCode, it.toCabinetCode].join('|');
+    if (seen[key]) return false;
+    seen[key] = true;
+    return true;
+  });
+  items.sort((a, b) => String(b.demandTime || '').localeCompare(String(a.demandTime || '')));
+  return { ok: true, items: items, total: Math.max(total, items.length) };
+}
+
+module.exports = { queryItem, searchItems, queryStock, queryReplenish, getDeptNameByCode };
 
