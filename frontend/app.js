@@ -1,9 +1,9 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
 // 功能开关（由 /api/features 加载，默认开启；关闭后首页隐藏对应入口）
-let featureFlags = { stockQuery: true, replenishQuery: true };
+let featureFlags = { stockQuery: true, replenishQuery: true, moveQuery: true, flowQuery: true };
 
 function loadFeatureFlags() {
     fetch(API_BASE + '/features')
@@ -12,12 +12,149 @@ function loadFeatureFlags() {
             if (!res || !res.success || !res.data) return;
             featureFlags.stockQuery = res.data.stockQuery !== false;
             featureFlags.replenishQuery = res.data.replenishQuery !== false;
+            featureFlags.moveQuery = res.data.moveQuery !== false;
+            featureFlags.flowQuery = res.data.flowQuery !== false;
             if (!featureFlags.stockQuery && dom.stockQueryBtn) {
                 dom.stockQueryBtn.style.display = 'none';
                 dom.stockQueryBtn.onclick = null;
             }
+            if (!featureFlags.replenishQuery && dom.replenishQueryBtn) {
+                dom.replenishQueryBtn.style.display = 'none';
+                dom.replenishQueryBtn.onclick = null;
+            }
+            if (!featureFlags.moveQuery && dom.moveQueryBtn) {
+                dom.moveQueryBtn.style.display = 'none';
+                dom.moveQueryBtn.onclick = null;
+            }
+            if (!featureFlags.flowQuery && dom.flowQueryBtn) {
+                dom.flowQueryBtn.style.display = 'none';
+                dom.flowQueryBtn.onclick = null;
+            }
+            updateDeviceAuthUI();
         })
         .catch(() => {});
+}
+
+// ====== 本机授权（补货 / 移库 / 流水查询） ======
+// 默认隐藏三个查询按钮；点击「点击授权」展示四位识别码，管理员在后台授权后生效
+const DEVICE_ID_KEY = '__DEVICE_ID__';
+const deviceAuth = { deviceId: '', code: '', authorized: false };
+
+function getDeviceId() {
+    try {
+        let id = localStorage.getItem(DEVICE_ID_KEY);
+        if (id && /^[A-Za-z0-9_-]{8,64}$/.test(id)) return id;
+        id = 'dev-' + (window.crypto && crypto.randomUUID
+            ? crypto.randomUUID().replace(/-/g, '')
+            : (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)));
+        localStorage.setItem(DEVICE_ID_KEY, id);
+        return id;
+    } catch (e) {
+        return 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
+}
+
+function initDeviceAuth() {
+    deviceAuth.deviceId = getDeviceId();
+    fetch(API_BASE + '/device-auth/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: deviceAuth.deviceId })
+    })
+        .then(parseJsonResponse)
+        .then(res => {
+            if (!res || !res.success) return;
+            deviceAuth.code = String(res.code || '');
+            deviceAuth.authorized = res.authorized === true;
+            renderDeviceAuthCode();
+            updateDeviceAuthUI();
+        })
+        .catch(() => { /* 后端未更新时保持隐藏，不影响库存查询 */ });
+}
+
+function renderDeviceAuthCode() {
+    const el = document.getElementById('deviceAuthCode');
+    if (el) el.textContent = deviceAuth.code || '----';
+}
+
+// 「点击授权」按钮的显示时机与库存查询一致：查到商品后才出现
+function updateDeviceAuthButton(hasProduct) {
+    if (!dom.deviceAuthBtn) return;
+    const canUse = featureFlags.replenishQuery || featureFlags.moveQuery || featureFlags.flowQuery;
+    const show = hasProduct && canUse && !deviceAuth.authorized;
+    dom.deviceAuthBtn.style.display = show ? '' : 'none';
+    dom.deviceAuthBtn.onclick = show ? openDeviceAuthModal : null;
+}
+
+// 同步授权相关 UI：已授权后隐藏「点击授权」，并在页头显示「已授权」
+function updateDeviceAuthUI() {
+    if (dom.deviceAuthBadge) {
+        dom.deviceAuthBadge.style.display = deviceAuth.authorized ? '' : 'none';
+    }
+    // 劳动能力入口仅在本机授权后显示
+    if (dom.labourNavLink) {
+        dom.labourNavLink.style.display = deviceAuth.authorized ? '' : 'none';
+    }
+    const hasProduct = !!(lastGenContext && lastGenContext.result && lastGenContext.result.product);
+    updateDeviceAuthButton(hasProduct);
+    // 授权状态变化后，按当前商品刷新三个查询按钮
+    if (hasProduct) {
+        setProductActionButtons(lastGenContext.result);
+    }
+}
+
+function openDeviceAuthModal() {
+    if (document.getElementById('__deviceAuthModal__')) return;
+    const overlay = document.createElement('div');
+    overlay.id = '__deviceAuthModal__';
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal device-auth-modal">
+            <h3>本机授权</h3>
+            <div class="modal-body">
+                <div class="device-auth-code" id="deviceAuthCode">${deviceAuth.code ? escapeHtml(deviceAuth.code) : '----'}</div>
+                <div class="device-auth-tip">请将上方四位识别码提供给管理员授权<br>授权后补货查询 / 移库查询 / 流水查询会自动显示</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-modal btn-cancel">关闭</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    lockPageScroll();
+
+    let timer = setInterval(checkDeviceAuthStatus, 3000);
+    if (!deviceAuth.code) initDeviceAuth();
+
+    function checkDeviceAuthStatus() {
+        fetch(API_BASE + '/device-auth/status?deviceId=' + encodeURIComponent(deviceAuth.deviceId))
+            .then(parseJsonResponse)
+            .then(res => {
+                if (!res || !res.success) return;
+                if (res.code && res.code !== deviceAuth.code) {
+                    deviceAuth.code = String(res.code);
+                    renderDeviceAuthCode();
+                }
+                if (res.authorized === true) {
+                    deviceAuth.authorized = true;
+                    closeModal();
+                    updateDeviceAuthUI();
+                    showToast('授权成功，查询功能已开启', 'success');
+                }
+            })
+            .catch(() => {});
+    }
+
+    const onEsc = e => { if (e.key === 'Escape') closeModal(); };
+    function closeModal() {
+        clearInterval(timer);
+        document.removeEventListener('keydown', onEsc);
+        overlay.remove();
+        unlockPageScroll();
+    }
+    overlay.querySelector('.btn-cancel').addEventListener('click', closeModal);
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
+    document.addEventListener('keydown', onEsc);
 }
 
 // ====== Z码（折扣条码）工具函数 ======
@@ -35,6 +172,12 @@ const dom = {
     productInfo: document.getElementById('productInfo'),
     barcodeSourceBtn: document.getElementById('barcodeSourceBtn'),
     stockQueryBtn: document.getElementById('stockQueryBtn'),
+    replenishQueryBtn: document.getElementById('replenishQueryBtn'),
+    moveQueryBtn: document.getElementById('moveQueryBtn'),
+    flowQueryBtn: document.getElementById('flowQueryBtn'),
+    deviceAuthBtn: document.getElementById('deviceAuthBtn'),
+    deviceAuthBadge: document.getElementById('deviceAuthBadge'),
+    labourNavLink: document.getElementById('labourNavLink'),
     historyList: document.getElementById('historyList'),
     productNameInput: document.getElementById('productNameInput'),
     productClearBtn: document.getElementById('productClearBtn'),
@@ -75,6 +218,7 @@ document.addEventListener('DOMContentLoaded', function () {
     reportPageView();
     reportVisitor();
     loadFeatureFlags();
+    initDeviceAuth();
     initCodeFormatCheck();
 });
 
@@ -560,32 +704,40 @@ function displayProductInfo(result, inputCode) {
     }
 }
 
-// 条码区操作按钮（「库存查询」）：有商品且功能开启时显示并绑定当前商品
+// 条码区操作按钮：有商品且对应功能开启时显示并绑定当前商品
 function setProductActionButtons(result) {
-    const hasProduct = !!(result && result.product);
-    const enabled = hasProduct && featureFlags.stockQuery;
-    if (dom.stockQueryBtn) {
-        dom.stockQueryBtn.style.display = enabled ? '' : 'none';
-        dom.stockQueryBtn.onclick = null;
-        if (enabled) {
-            dom.stockQueryBtn.onclick = () => openStockQueryModal(result.product, result.relatedBarcodes);
-        }
-    }
+    const product = result && result.product;
+    const related = (result && result.relatedBarcodes) || [];
+    bindActionButton(dom.stockQueryBtn, !!(product && featureFlags.stockQuery), product, related, openStockQueryModal);
+    bindActionButton(dom.replenishQueryBtn, !!(product && featureFlags.replenishQuery && deviceAuth.authorized), product, related, openReplenishQueryModal);
+    bindActionButton(dom.moveQueryBtn, !!(product && featureFlags.moveQuery && deviceAuth.authorized), product, related, openMoveQueryModal);
+    bindActionButton(dom.flowQueryBtn, !!(product && featureFlags.flowQuery && deviceAuth.authorized), product, related, openFlowQueryModal);
+    updateDeviceAuthButton(!!product);
+}
+
+function bindActionButton(btn, enabled, product, related, handler) {
+    if (!btn) return;
+    btn.style.display = enabled ? '' : 'none';
+    btn.onclick = null;
+    if (enabled) btn.onclick = () => handler(product, related);
 }
 
 function hideProductActionButtons() {
-    if (!dom.stockQueryBtn) return;
-    dom.stockQueryBtn.style.display = 'none';
-    dom.stockQueryBtn.onclick = null;
+    [dom.stockQueryBtn, dom.replenishQueryBtn, dom.moveQueryBtn, dom.flowQueryBtn, dom.deviceAuthBtn].forEach(btn => {
+        if (!btn) return;
+        btn.style.display = 'none';
+        btn.onclick = null;
+    });
 }
 
-// ====== 库存查询：条码区「库存查询」按钮 → 弹窗展示 ======
-// 数据来源：后端 GET /api/products/ums-stock?input=<商品编码或条码>
-function openStockQueryModal(product, relatedBarcodes) {
-    const p = product || {};
+// ====== 商品查询弹窗公共骨架（库存 / 补货 / 移库 / 流水各自独立） ======
+// 顶部展示商品编码、条码、名称；bodyHtml 为各自的结果区与筛选区
+function openProductQueryModal(options) {
+    const opts = options || {};
+    const p = opts.product || {};
     const code = String(p.code == null ? '' : p.code).trim();
-    const relatedList = Array.isArray(relatedBarcodes)
-        ? relatedBarcodes.map(x => String((x && x.barcode) || x || '').trim()).filter(Boolean)
+    const relatedList = Array.isArray(opts.relatedBarcodes)
+        ? opts.relatedBarcodes.map(x => String((x && x.barcode) || x || '').trim()).filter(Boolean)
         : [];
     const barcode = String(p.barcode || relatedList[0] || '').trim();
     // 顶部「商品条码」最多显示 2 个（本商品条码优先，其次同编码的关联条码）
@@ -594,33 +746,27 @@ function openStockQueryModal(product, relatedBarcodes) {
         if (b && shownBarcodes.indexOf(b) < 0 && shownBarcodes.length < 2) shownBarcodes.push(b);
     });
     const name = String(p.name == null ? '' : p.name).trim();
-    const deptName = String(p.deptName == null ? '' : p.deptName).trim();
-    const query = code || barcode;
-    if (!query) {
-        showToast('缺少商品编码/条码，无法查询库存', 'error');
-        return;
+    const overlayId = opts.overlayId || '__queryModal__';
+
+    if (!code && !barcode) {
+        showToast('缺少商品编码/条码，无法查询', 'error');
+        return null;
     }
-    if (document.getElementById('__stockModal__')) return;
+    if (document.getElementById(overlayId)) return null;
 
     const overlay = document.createElement('div');
-    overlay.id = '__stockModal__';
+    overlay.id = overlayId;
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `
-        <div class="modal stock-modal">
-            <h3>库存查询</h3>
+        <div class="modal stock-modal${opts.wide ? ' query-modal-wide' : ''}${opts.modalClass ? ' ' + opts.modalClass : ''}">
+            <h3>${escapeHtml(opts.title || '查询')}</h3>
             <div class="modal-body">
                 <div class="stock-product">
                     ${code ? `<div class="product-item"><span class="product-label">商品编码：</span><span class="product-value product-code">${escapeHtml(code)}</span></div>` : ''}
                     ${shownBarcodes.length ? `<div class="product-item"><span class="product-label">商品条码：</span><span class="product-value product-barcode">${escapeHtml(shownBarcodes.join(', '))}</span></div>` : ''}
                     ${name ? `<div class="product-item"><span class="product-label">商品名称：</span><span class="product-value product-name">${escapeHtml(name)}</span></div>` : ''}
                 </div>
-                <div class="stock-result">正在查询…</div>
-                ${featureFlags.replenishQuery ? `
-                <div class="replenish-embed">
-                    <div class="replenish-embed-title">补货查询</div>
-                    ${replenishFiltersHtml()}
-                    <div class="replenish-result" style="display:none;"></div>
-                </div>` : ''}
+                ${opts.bodyHtml || ''}
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn-modal btn-cancel">关闭</button>
@@ -641,16 +787,91 @@ function openStockQueryModal(product, relatedBarcodes) {
     overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
     document.addEventListener('keydown', onEsc);
 
+    if (typeof opts.init === 'function') opts.init(overlay, p);
+    return overlay;
+}
+
+// ====== 库存查询：条码区「库存查询」按钮 → 弹窗展示 ======
+// 数据来源：后端 GET /api/products/ums-stock?input=<商品编码或条码>
+function openStockQueryModal(product, relatedBarcodes) {
+    const p = product || {};
+    const query = String(p.code || p.barcode || '').trim();
+    if (!query) {
+        showToast('缺少商品编码/条码，无法查询库存', 'error');
+        return;
+    }
+    const overlay = openProductQueryModal({
+        title: '库存查询',
+        overlayId: '__stockModal__',
+        product: p,
+        relatedBarcodes,
+        bodyHtml: '<div class="stock-result">正在查询…</div>'
+    });
+    if (!overlay) return;
+
     const resultBox = overlay.querySelector('.stock-result');
-    fetch(API_BASE + '/products/ums-stock?input=' + encodeURIComponent(query))
+    const deptName = String(p.deptName == null ? '' : p.deptName).trim();
+    fetch(API_BASE + '/products/ums-stock?input=' + encodeURIComponent(query), {
+        headers: { 'X-Device-Id': deviceAuth.deviceId }
+    })
         .then(parseJsonResponse)
         .then(res => renderStockResult(resultBox, res, deptName))
         .catch(error => {
             resultBox.innerHTML = '<div class="stock-empty">查询失败：' + escapeHtml(error.message || '网络异常') + '</div>';
         });
+}
 
-    // 补货查询直接嵌在库存弹窗底部，点击「查询」后再展开结果（功能关闭时不渲染）
-    if (featureFlags.replenishQuery) initReplenishQuery(overlay, p);
+// ====== 补货查询：独立弹窗 ======
+function openReplenishQueryModal(product, relatedBarcodes) {
+    openProductQueryModal({
+        title: '补货查询',
+        overlayId: '__replenishModal__',
+        product,
+        relatedBarcodes,
+        bodyHtml: `
+            <div class="replenish-embed">
+                ${replenishFiltersHtml()}
+                <div class="replenish-result" style="display:none;"></div>
+            </div>
+        `,
+        init: initReplenishQuery
+    });
+}
+
+// ====== 移库查询：独立弹窗 ======
+function openMoveQueryModal(product, relatedBarcodes) {
+    openProductQueryModal({
+        title: '移库查询',
+        overlayId: '__moveModal__',
+        modalClass: 'query-modal-move',
+        product,
+        relatedBarcodes,
+        bodyHtml: `
+            <div class="replenish-embed move-embed">
+                ${moveFiltersHtml()}
+                <div class="replenish-result move-result" style="display:none;"></div>
+            </div>
+        `,
+        init: initMoveQuery
+    });
+}
+
+// ====== 流水查询：独立弹窗 ======
+function openFlowQueryModal(product, relatedBarcodes) {
+    openProductQueryModal({
+        title: '流水查询',
+        overlayId: '__flowModal__',
+        wide: true,
+        product,
+        relatedBarcodes,
+        bodyHtml: `
+            <div class="replenish-embed flow-embed">
+                ${flowFiltersHtml()}
+                <div class="replenish-result flow-result" style="display:none;"></div>
+            </div>
+        `,
+        init: initFlowQuery
+    });
 }
 
 // 渲染库存结果：{success, data:{skuCode, shopCode, departmentCode, isSaleList[], noSaleList[]}}
@@ -776,7 +997,9 @@ function initReplenishQuery(root, product) {
         fetch(API_BASE + '/products/ums-replenish?input=' + encodeURIComponent(query) +
               '&from=' + encodeURIComponent(from) +
               '&to=' + encodeURIComponent(to) +
-              '&status=' + encodeURIComponent(statuses.join(',')))
+              '&status=' + encodeURIComponent(statuses.join(',')), {
+            headers: { 'X-Device-Id': deviceAuth.deviceId }
+        })
             .then(parseJsonResponse)
             .then(res => renderReplenishResult(resultBox, res))
             .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
@@ -847,6 +1070,450 @@ function replenishCards(list) {
 // 补货数量：去掉无意义的 .0（如 22.0 → 22）
 function replenishQty(raw) {
     return raw == null ? '' : String(raw).trim().replace(/\.0+$/, '');
+}
+
+// ====== 移库查询（嵌入库存查询弹窗底部） ======
+// 数据来源：后端 GET /api/products/ums-move-records?input=&from=&to=&fromLoc=&toLoc=&pageNo=&pageSize=
+
+// 移库筛选区（按操作日期，默认最近 3 天；两个日期联动保持 3 天区间；可选移出/移入库位）
+function moveFiltersHtml() {
+    const to = todayDateStr();
+    const from = shiftDateStr(to, -2);
+    return `
+        <div class="replenish-filters move-filters">
+            <div class="rp-row rp-date">
+                <span class="rp-label">操作日期</span>
+                <input type="date" class="mv-from" value="${from}">
+                <span class="rp-tilde">~</span>
+                <input type="date" class="mv-to" value="${to}">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">移出库位</span>
+                <input type="text" class="mv-from-loc" placeholder="全部库位">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">移入库位</span>
+                <input type="text" class="mv-to-loc" placeholder="全部库位">
+            </div>
+            <div class="rp-row rp-actions">
+                <button type="button" class="rp-query-btn mv-query-btn">查询</button>
+            </div>
+        </div>
+    `;
+}
+
+// 日期字符串（YYYY-MM-DD）加减天数，返回同格式
+function shiftDateStr(dateStr, days) {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length !== 3 || parts.some(n => isNaN(n))) return todayDateStr();
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    d.setUTCDate(d.getUTCDate() + days);
+    const pad = n => String(n).padStart(2, '0');
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+}
+
+// 绑定移库查询：点击「查询」后才展开结果区
+function initMoveQuery(root, product) {
+    if (!root) return;
+    const p = product || {};
+    const query = String(p.code || p.barcode || '').trim();
+    const embed = root.querySelector('.move-embed');
+    if (!embed || !query) return;
+    const resultBox = embed.querySelector('.move-result');
+    const queryBtn = embed.querySelector('.mv-query-btn');
+    const fromInput = embed.querySelector('.mv-from');
+    const toInput = embed.querySelector('.mv-to');
+    const fromLocInput = embed.querySelector('.mv-from-loc');
+    const toLocInput = embed.querySelector('.mv-to-loc');
+    if (!resultBox || !queryBtn) return;
+
+    // 以 3 天为一个区间：改开始日期 → 结束=开始+2 天；改结束日期 → 开始=结束-2 天
+    if (fromInput && toInput) {
+        fromInput.addEventListener('change', () => {
+            if (fromInput.value) toInput.value = shiftDateStr(fromInput.value, 2);
+        });
+        toInput.addEventListener('change', () => {
+            if (toInput.value) fromInput.value = shiftDateStr(toInput.value, -2);
+        });
+    }
+
+    // 库位输入框支持回车查询
+    [fromLocInput, toLocInput].forEach(input => {
+        if (!input) return;
+        input.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); queryBtn.click(); }
+        });
+    });
+
+    queryBtn.addEventListener('click', () => {
+        const from = (fromInput && fromInput.value) || todayDateStr();
+        const to = (toInput && toInput.value) || from;
+        const fromLoc = fromLocInput ? fromLocInput.value.trim() : '';
+        const toLoc = toLocInput ? toLocInput.value.trim() : '';
+        resultBox.style.display = '';
+        if (from > to) { resultBox.innerHTML = stockEmpty('开始日期不能晚于结束日期'); return; }
+        queryBtn.disabled = true;
+        resultBox.innerHTML = '正在查询…';
+        fetch(API_BASE + '/products/ums-move-records?input=' + encodeURIComponent(query) +
+              '&from=' + encodeURIComponent(from) +
+              '&to=' + encodeURIComponent(to) +
+              '&fromLoc=' + encodeURIComponent(fromLoc) +
+              '&toLoc=' + encodeURIComponent(toLoc), {
+            headers: { 'X-Device-Id': deviceAuth.deviceId }
+        })
+            .then(parseJsonResponse)
+            .then(res => renderMoveResult(resultBox, res))
+            .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
+            .finally(() => { queryBtn.disabled = false; });
+    });
+}
+
+// 渲染移库结果：{success, found, from, to, fromLoc, toLoc, total, items[]}
+function renderMoveResult(box, res) {
+    if (!box) return;
+    if (!res || res.success === false) {
+        box.innerHTML = stockEmpty((res && res.message) || '查询失败');
+        return;
+    }
+    if (!res.found) {
+        box.innerHTML = stockEmpty(res.message || '暂无移库记录');
+        return;
+    }
+    const items = Array.isArray(res.items) ? res.items : [];
+    if (items.length === 0) {
+        box.innerHTML = stockEmpty('暂无移库记录');
+        return;
+    }
+    const filterTexts = [];
+    if (res.fromLoc) filterTexts.push('移出 ' + res.fromLoc);
+    if (res.toLoc) filterTexts.push('移入 ' + res.toLoc);
+    const meta = [
+        res.from + ' ~ ' + res.to
+    ].concat(filterTexts, [
+        '共 ' + (res.total || items.length) + ' 条'
+    ]).join(' · ');
+    box.innerHTML = '<div class="stock-meta">' + escapeHtml(meta) + '</div>' + moveTable(items);
+}
+
+// 移库记录列表（表格形式，窄屏横向滚动）
+function moveTable(list) {
+    const rows = (list || []).map(it => {
+        const from = String(it.fromStorageLocationCode || '').trim() || '—';
+        const to = String(it.toStorageLocationCode || '').trim() || '—';
+        const qty = replenishQty(it.quantity);
+        const unit = String(it.inventoryUnit || '').trim();
+        const qtyText = qty ? qty + (unit ? ' ' + unit : '') : '—';
+        const area = (value) => value
+            ? '<div class="move-area">' + escapeHtml(String(value)) + '</div>'
+            : '';
+        return '<tr>' +
+            '<td>' + escapeHtml(from) + area(it.removeFunctionArea) + '</td>' +
+            '<td>' + escapeHtml(to) + area(it.moveInFunctionArea) + '</td>' +
+            '<td class="num">' + escapeHtml(qtyText) + '</td>' +
+            '<td>' + escapeHtml(it.operatorName == null ? '' : String(it.operatorName)) + '</td>' +
+            '<td class="num">' + escapeHtml(it.operateTime == null ? '' : String(it.operateTime)) + '</td>' +
+            '</tr>';
+    }).join('');
+    return '<div class="stock-table-wrap">' +
+        '<table class="stock-table move-table">' +
+        '<thead><tr><th>移出库位</th><th>移入库位</th><th>数量</th><th>操作人</th><th>操作时间</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+        '</table></div>';
+}
+
+// ====== 流水查询（嵌入库存查询弹窗底部） ======
+// 数据来源：后端 GET /api/products/ums-flow-records?input=&from=&to=&cabinet=&actionType=&orderType=&planOrderType=&pageNo=&pageSize=
+
+// 筛选项（盒马库存枚举接口，静态维护）
+// 业务活动类型（inventoryBizType，0=全部）
+const FLOW_ACTION_OPTIONS = [
+    { code: '0', label: '全部' },
+    { code: '1', label: '采购入库' },
+    { code: '2', label: '配货出库' },
+    { code: '3', label: '配货入库' },
+    { code: '4', label: '调拨入库' },
+    { code: '5', label: '调拨出库' },
+    { code: '6', label: '退仓出库' },
+    { code: '7', label: '退仓入库' },
+    { code: '8', label: '退供出库' },
+    { code: '9', label: '移库' },
+    { code: '10', label: '库存调整' },
+    { code: '11', label: '销售出库' }
+];
+// 操作单类型（orderType，数字码）
+const FLOW_ORDER_TYPE_OPTIONS = [
+    { code: '', label: '全部' },
+    { code: '1', label: '收货装箱单' },
+    { code: '2', label: '上架单' },
+    { code: '3', label: '销售子订单' },
+    { code: '4', label: '拣货单明细' },
+    { code: '5', label: '上架差异单' },
+    { code: '6', label: '归位单' },
+    { code: '7', label: '波次单' },
+    { code: '8', label: '拣货单' },
+    { code: '9', label: '库存占用表' },
+    { code: '10', label: '库存调整单' },
+    { code: '11', label: '移库单' },
+    { code: '12', label: '到货通知单' },
+    { code: '13', label: '拣货装箱单' },
+    { code: '14', label: '人工任务单' },
+    { code: '15', label: '打包单' },
+    { code: '16', label: '归位装箱单' },
+    { code: '17', label: '退货通知单' },
+    { code: '18', label: '退货通知单明细' },
+    { code: '19', label: '退货出库单' },
+    { code: '20', label: '盘点计划' },
+    { code: '21', label: '盘点单' },
+    { code: '22', label: '差异复核' },
+    { code: '23', label: '移库申请单' },
+    { code: '24', label: '调拨单明细' },
+    { code: '25', label: '补货单' },
+    { code: '26', label: '批次单' },
+    { code: '27', label: '质量反馈单' },
+    { code: '28', label: '质量反馈单明细' },
+    { code: '32', label: '集货装笼' },
+    { code: '42', label: '集货装车' },
+    { code: '50', label: 'DC移库单' },
+    { code: '52', label: '集货单明细' },
+    { code: '62', label: '发货单' },
+    { code: '63', label: '加工仓分货任务单' },
+    { code: '72', label: '分货任务状态' },
+    { code: '73', label: '胶框任务单' },
+    { code: '74', label: '分货任务单明细' },
+    { code: '80', label: '正负冲抵' },
+    { code: '82', label: '上架明细流水信息' },
+    { code: '85', label: 'AGV补货回传流水信息' },
+    { code: '86', label: 'AGV移库回传流水信息' },
+    { code: '90', label: '领料任务单' },
+    { code: '91', label: '加工任务单' },
+    { code: '92', label: '发货单' },
+    { code: '93', label: '领料移库明细单' },
+    { code: '94', label: 'bom加工单' },
+    { code: '95', label: '集货复核' },
+    { code: '96', label: '原料转移单-非bom' },
+    { code: '98', label: '转品单' },
+    { code: '110', label: '库存部门变更单' },
+    { code: '120', label: '批发单' },
+    { code: '130', label: '团购单' },
+    { code: '140', label: '销售逆向单' },
+    { code: '150', label: '差异出库单' },
+    { code: '160', label: '收发货差异单' },
+    { code: '180', label: 'lu包裹' },
+    { code: '181', label: 'lu包裹_影响销售' },
+    { code: '190', label: '加工上架' },
+    { code: '200', label: '退货装箱单' },
+    { code: '210', label: '多箱规上架锁定' },
+    { code: '220', label: '人工锁定' },
+    { code: '230', label: '原地出清同步销售库存锁定' },
+    { code: '1066', label: '三江jv回迁处理数据' },
+    { code: '1067', label: '开放商家快速入库单据' },
+    { code: '12001', label: '上架时差异到货通知单' },
+    { code: '12002', label: '上架后差异到货通知单' },
+    { code: '999999', label: '释放库存通用单据类型' },
+    { code: '9999998', label: '逻辑物理仓库存转换' }
+];
+// 需求单类型（planOrderType，字符串码；重复 key 保留首个）
+const FLOW_PLAN_TYPE_OPTIONS = [
+    { code: '', label: '全部' },
+    { code: 'EVERYDAY_ADJUSTMENT', label: '每日库调' },
+    { code: 'NEGATIVE_INVENOTRY', label: '负库存调整' },
+    { code: 'REVERSE', label: '退货库调' },
+    { code: 'PRODUCT_TRANSFER_CEREMONY', label: '商转礼' },
+    { code: 'PACKAGE_RECIPIENTS', label: '包材领用' },
+    { code: 'PRODUCT_STORAGE', label: '成品入库' },
+    { code: 'PRODUCTION_CONSUMPTION', label: '生产消耗' },
+    { code: 'EVERYDAY_LOSS', label: '日常报损' },
+    { code: 'ADMINISTRATIVE_RECIPIENTS', label: '行政领用' },
+    { code: 'MARKET', label: '盘点差异' },
+    { code: 'DIFFERENCE', label: '上架差异损耗' },
+    { code: 'JOINT_GOODS_PUBLISH', label: '联营商品发布' },
+    { code: 'RETURN_TO_WAREHOUSE', label: '逆向退仓' },
+    { code: 'INVENTORY_INIT', label: '淘鲜达店库存初始化' },
+    { code: 'TRY_EAT_RECIPIENTS_ADJUST', label: '试吃领用' },
+    { code: 'DEDUCTION', label: '红冲单据' },
+    { code: 'ADJUST_MT_USE', label: '联营商领料' },
+    { code: 'CUSTOMER_RETURN_ADJUST', label: '客退自动报损' },
+    { code: 'STALL', label: '同档口移库' },
+    { code: 'ACTIVE', label: '主动移库' },
+    { code: 'SUPPLIER_RETURN', label: '退供移库' },
+    { code: 'EXCEPTION', label: '异常移库' },
+    { code: 'NORMAL', label: '正常移库' },
+    { code: 'DEFECITVE', label: '残次移库' },
+    { code: 'CUSTOMER_RETURN', label: '客退移库' },
+    { code: 'PASSIVE', label: '被动移库' },
+    { code: 'ALLOCATE', label: '调拨移库' },
+    { code: 'MATERIAL_ACQUISITION', label: '领料移库' },
+    { code: 'ADVENT', label: '临期移库' },
+    { code: 'EFFECTIVE_CONTROL', label: '效期管控' },
+    { code: 'PICK_DIFFERENCE', label: '拣货差异移库' },
+    { code: 'COMMON', label: '一般补货' },
+    { code: 'URGENT', label: '紧急补货' },
+    { code: 'OUTER_TO_INNER', label: '外仓往内仓补货' },
+    { code: 'TO_FRONT', label: '后场往前场补货' },
+    { code: 'BOM_PROCESS', label: '加工单' },
+    { code: 'SALES_ORDER', label: '履约单' },
+    { code: 'PICK_OUT_ORDER', label: '配货出库单' },
+    { code: 'ALLOCATE_ORDER', label: '调拨出库单' },
+    { code: 'RETURN_ORDER', label: '退货单' },
+    { code: 'GROUPBUY', label: '团购单' },
+    { code: 'WHOLESALE', label: '批发出库' },
+    { code: 'DIFF_ORDER', label: '差异单' },
+    { code: 'PURCHASE_ORDER', label: '采购单' },
+    { code: 'DISTRIBUTE_ORDER', label: '配货单' },
+    { code: 'SEND_ORDER', label: '发货单' },
+    { code: 'DELIVERY_ORDER', label: '送货单' },
+    { code: 'SORT_ORDER', label: '二次分拣单' },
+    { code: 'B2B_SEND_ORDER', label: '大仓发货单' },
+    { code: 'DIFF_RETURN_ORDER', label: '差异返仓单' },
+    { code: 'ASN_ORDER', label: 'ASN单' }
+];
+
+function flowSelectOptions(list) {
+    return list.map(o => '<option value="' + escapeHtml(o.code) + '">' + escapeHtml(o.label) + '</option>').join('');
+}
+
+// 流水筛选区（操作日期默认今天 + 可选库位 + 业务活动 / 操作单 / 需求单类型）
+function flowFiltersHtml() {
+    const today = todayDateStr();
+    return `
+        <div class="replenish-filters flow-filters">
+            <div class="rp-row rp-date">
+                <span class="rp-label">操作日期</span>
+                <input type="date" class="fl-from" value="${today}">
+                <span class="rp-tilde">~</span>
+                <input type="date" class="fl-to" value="${today}">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">库位</span>
+                <input type="text" class="fl-cabinet" placeholder="全部库位">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">业务活动</span>
+                <select class="fl-action">${flowSelectOptions(FLOW_ACTION_OPTIONS)}</select>
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">操作单</span>
+                <select class="fl-order-type">${flowSelectOptions(FLOW_ORDER_TYPE_OPTIONS)}</select>
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">需求单</span>
+                <select class="fl-plan-type">${flowSelectOptions(FLOW_PLAN_TYPE_OPTIONS)}</select>
+            </div>
+            <div class="rp-row rp-actions">
+                <button type="button" class="rp-query-btn fl-query-btn">查询</button>
+            </div>
+        </div>
+    `;
+}
+
+// 绑定流水查询：点击「查询」后才展开结果区
+function initFlowQuery(root, product) {
+    if (!root) return;
+    const p = product || {};
+    const query = String(p.code || p.barcode || '').trim();
+    const embed = root.querySelector('.flow-embed');
+    if (!embed || !query) return;
+    const resultBox = embed.querySelector('.flow-result');
+    const queryBtn = embed.querySelector('.fl-query-btn');
+    const fromInput = embed.querySelector('.fl-from');
+    const toInput = embed.querySelector('.fl-to');
+    const cabinetInput = embed.querySelector('.fl-cabinet');
+    const actionSelect = embed.querySelector('.fl-action');
+    const orderSelect = embed.querySelector('.fl-order-type');
+    const planSelect = embed.querySelector('.fl-plan-type');
+    if (!resultBox || !queryBtn) return;
+
+    queryBtn.addEventListener('click', () => {
+        const from = (fromInput && fromInput.value) || todayDateStr();
+        const to = (toInput && toInput.value) || from;
+        const cabinet = cabinetInput ? cabinetInput.value.trim() : '';
+        const actionType = actionSelect ? actionSelect.value : '0';
+        const orderType = orderSelect ? orderSelect.value : '';
+        const planOrderType = planSelect ? planSelect.value : '';
+        resultBox.style.display = '';
+        if (from > to) { resultBox.innerHTML = stockEmpty('开始日期不能晚于结束日期'); return; }
+        queryBtn.disabled = true;
+        resultBox.innerHTML = '正在查询…';
+        fetch(API_BASE + '/products/ums-flow-records?input=' + encodeURIComponent(query) +
+              '&from=' + encodeURIComponent(from) +
+              '&to=' + encodeURIComponent(to) +
+              '&cabinet=' + encodeURIComponent(cabinet) +
+              '&actionType=' + encodeURIComponent(actionType) +
+              '&orderType=' + encodeURIComponent(orderType) +
+              '&planOrderType=' + encodeURIComponent(planOrderType), {
+            headers: { 'X-Device-Id': deviceAuth.deviceId }
+        })
+            .then(parseJsonResponse)
+            .then(res => renderFlowResult(resultBox, res))
+            .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
+            .finally(() => { queryBtn.disabled = false; });
+    });
+}
+
+// 渲染流水结果：{success, found, from, to, cabinet, total, hasMore, items[]}
+function renderFlowResult(box, res) {
+    if (!box) return;
+    if (!res || res.success === false) {
+        box.innerHTML = stockEmpty((res && res.message) || '查询失败');
+        return;
+    }
+    if (!res.found) {
+        box.innerHTML = stockEmpty(res.message || '暂无流水记录');
+        return;
+    }
+    const items = Array.isArray(res.items) ? res.items : [];
+    if (items.length === 0) {
+        box.innerHTML = stockEmpty('暂无流水记录');
+        return;
+    }
+    const total = res.total || items.length;
+    const labelOf = (list, code) => {
+        const hit = list.find(o => o.code === String(code == null ? '' : code));
+        return hit ? hit.label : '';
+    };
+    const filterTexts = [];
+    const actionLabel = labelOf(FLOW_ACTION_OPTIONS, res.actionType || '0');
+    if (actionLabel && actionLabel !== '全部') filterTexts.push('业务 ' + actionLabel);
+    if (res.orderType) {
+        const orderLabel = labelOf(FLOW_ORDER_TYPE_OPTIONS, res.orderType);
+        if (orderLabel) filterTexts.push('操作单 ' + orderLabel);
+    }
+    if (res.planOrderType) {
+        const planLabel = labelOf(FLOW_PLAN_TYPE_OPTIONS, res.planOrderType);
+        if (planLabel) filterTexts.push('需求单 ' + planLabel);
+    }
+    const meta = [
+        res.from + ' ~ ' + res.to,
+        res.cabinet ? '库位 ' + res.cabinet : '全部库位'
+    ].concat(filterTexts, [
+        '共 ' + total + ' 条' + (res.hasMore ? '（显示前 ' + items.length + ' 条）' : '')
+    ]).join(' · ');
+    box.innerHTML = '<div class="stock-meta">' + escapeHtml(meta) + '</div>' + flowTable(items);
+}
+
+// 流水记录列表（表格形式，窄屏横向滚动）
+function flowTable(list) {
+    const rows = (list || []).map(it => {
+        const qty = Number(it.changeQuantity);
+        const qtyText = isNaN(qty) ? '—' : (qty > 0 ? '+' : '') + replenishQty(qty);
+        const qtyClass = qty > 0 ? ' flow-plus' : (qty < 0 ? ' flow-minus' : '');
+        const balance = replenishQty(it.finalTotalQuantity);
+        const cabinet = String(it.cabinetCode || '').trim() || '—';
+        return '<tr>' +
+            '<td class="num">' + escapeHtml(it.gmtCreate == null ? '' : String(it.gmtCreate)) + '</td>' +
+            '<td>' + escapeHtml(cabinet) + '</td>' +
+            '<td class="num' + qtyClass + '">' + escapeHtml(qtyText) + '</td>' +
+            '<td class="num">' + escapeHtml(balance || '—') + '</td>' +
+            '<td>' + escapeHtml(it.actionName == null ? '' : String(it.actionName)) + '</td>' +
+            '<td>' + escapeHtml(it.orderType == null ? '' : String(it.orderType)) + '</td>' +
+            '<td>' + escapeHtml(it.auditSourceOrderNo == null ? '' : String(it.auditSourceOrderNo)) + '</td>' +
+            '</tr>';
+    }).join('');
+    return '<div class="stock-table-wrap">' +
+        '<table class="stock-table flow-table">' +
+        '<thead><tr><th>时间</th><th>库位</th><th>变动</th><th>结存</th><th>操作</th><th>单据类型</th><th>来源单号</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+        '</table></div>';
 }
 
 // 未匹配到商品

@@ -77,7 +77,7 @@ var FORMAT_DEFS = {
             [
                 { key: 'expireMonth', label: '月份（2位）', type: 'text', maxlength: 2, ph: '07' },
                 { key: 'expireDay', label: '日期（2位）', type: 'text', maxlength: 2, ph: '27' },
-                { key: 'reserved2', label: '占位2（2位）', type: 'text', maxlength: 2 }
+                { key: 'reserved2', label: '数量（2位）', type: 'text', maxlength: 2 }
             ]
         ],
         barcodeLabel: '商品条码（7位）',
@@ -98,7 +98,7 @@ var FORMAT_DEFS = {
             ]
         ],
         standalone: [
-            { key: 'reserved2', label: '占位2（2-3位）', type: 'text', maxlength: 5 }
+            { key: 'reserved2', label: '数量（2-3位）', type: 'text', maxlength: 5 }
         ],
         barcodeLabel: '商品条码（13位）',
         barcodeMaxlength: 13,

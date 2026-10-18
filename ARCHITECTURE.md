@@ -59,6 +59,7 @@ Hema-Product-Info-Generator/
 │   ├── zcode.html / zcode.js        # 折扣码（Z 码）生成页（仅管理员）
 │   ├── data-management.html/.js/.css# 数据管理后台（含公告管理、黑名单）
 │   ├── stats.html / stats.js / stats.css   # 使用量看板
+│   ├── labour.html / labour.js / labour.css # 劳动能力查询/修改（管理员）
 │   ├── api-debug.html / api-debug.js / api-debug.css  # API 调试（不加载 common.js）
 │   ├── index.html                   # 占位页：meta refresh + location.replace → tm.html
 │   ├── style.css                    # 首页及各生成页共用样式
@@ -72,6 +73,7 @@ Hema-Product-Info-Generator/
 │   ├── server.js                    # 后端主服务（Express，约 2700 行）
 │   ├── db.js                        # SQLite 持久化层：建库建表、meta 读写、首次 JSON 导入
 │   ├── hema-ums.js                  # 盒马 UMS 商品查询客户端：cookie 缓存 + 失效刷新重试
+│   ├── hema-labour.js               # 盒马劳动能力客户端：人员查询 / 能力配置 / 保存
 │   ├── data.db                      # SQLite 数据库（商品/黑名单/条码记录/公告），WAL 模式
 │   ├── auth.js                      # 认证工厂：口令校验、会话管理、登录限流
 │   ├── logger.js                    # 日志：三级类型写入、按天轮转、分层检索、30 天清理
@@ -110,6 +112,7 @@ Hema-Product-Info-Generator/
 | zcode.html | zcode.js | products（商品名查询） | **必须** | 独立折扣码表单工具；无扫码 |
 | data-management.html | data-management.js | products / products-s | **必须** | 纵向 section：列表/导入/黑名单/公告/导出/快照 |
 | stats.html | stats.js | /api/stats 等 | 看板公开，记录/日志/折扣码入口需登录 | 60s 自动刷新 |
+| labour.html | labour.js | /api/labour/* | **需本机授权**（无需管理员登录） | 按姓名查询人员、勾选/保存劳动能力 |
 | api-debug.html | api-debug.js | — | 管理页进入 | **不加载 common.js**；无版本/公告机制 |
 | index.html | — | — | — | 跳 tm.html |
 
@@ -162,7 +165,7 @@ Hema-Product-Info-Generator/
 ### 5.1 中间件链（注册顺序）
 
 1. **body 解析**：`express.json / urlencoded`，limit 50MB（大 Excel 导入）。
-2. **CORS**：按 `ALLOWED_ORIGINS`（hostname 级比对）白名单回写头；允许 `Content-Type, X-Admin-Password, X-Admin-Token`；任意 OPTIONS 直接 204。
+2. **CORS**：按 `ALLOWED_ORIGINS`（hostname 级比对）白名单回写头；允许 `Content-Type, X-Admin-Password, X-Admin-Token, X-Device-Id`；任意 OPTIONS 直接 204。
 3. **快照目录拦截**：`/snapshots` 一律 403（不 next）。
 4. `/api` 前缀响应加 `Cache-Control: no-cache`。
 5. **日志清理**定时器（启动 + 每 24h，配合 logger.js）。
@@ -182,8 +185,12 @@ Hema-Product-Info-Generator/
 | POST | `/api/auth/logout` | — | 登出 |
 | GET | `/api/auth/session` | — | 会话查询 |
 | POST | `/api/auth/verify` | ✓ | 口令/会话校验（兼容旧版） |
-| GET | `/api/features` | — | 功能开关状态 `{stockQuery, replenishQuery}`（meta 持久化，默认开启） |
-| PUT | `/api/features` | ✓ | 保存功能开关 `{stockQuery, replenishQuery}`；关闭后对应查询接口返回 403 |
+| GET | `/api/features` | — | 功能开关状态 `{stockQuery, replenishQuery, moveQuery, flowQuery}`（meta 持久化，默认开启） |
+| PUT | `/api/features` | ✓ | 保存功能开关 `{stockQuery, replenishQuery, moveQuery, flowQuery}`；关闭后对应查询接口返回 403 |
+| POST | `/api/device-auth/claim` | — | 申请/获取本机四位识别码 `{deviceId}`（重复调用返回同一个码） |
+| GET | `/api/device-auth/status` | — | 查询本机授权状态 `?deviceId=`（首页每 3 秒轮询） |
+| GET | `/api/device-auth/list` | ✓ | 授权列表（识别码 / 状态 / 备注 / 申请时间 / IP） |
+| POST | `/api/device-auth/authorize` | ✓ | 授权 / 取消授权 / 保存备注 `{code, remark, authorized}` |
 
 **统计/日志**
 
@@ -194,7 +201,7 @@ Hema-Product-Info-Generator/
 | POST | `/api/stats/pageview` | — | 页面访问上报 |
 | POST | `/api/stats/visitor` | — | 访客上报（Set 去重） |
 | GET | `/api/stats/barcode-records` | ✓ | 记录分页，`?type=standard\|weight\|time\|zcode` |
-| GET | `/api/stats/query-records` | ✓ | 库存/补货查询明细分页，`?type=stock\|replenish&page=&pageSize=&keyword=` |
+| GET | `/api/stats/query-records` | ✓ | 四类查询明细分页，`?type=stock\|replenish\|move\|flow&page=&pageSize=&keyword=`（含 `device_code` / `device_remark`） |
 | POST | `/api/stats/reset` | ✓ | 重置统计，`items` 白名单可单项 |
 | GET | `/api/logs/dates` | ✓ | 某类型日志可用日期 |
 | GET | `/api/logs` | ✓ | `?type=&date=&page=&pageSize=&keyword=` |
@@ -228,10 +235,25 @@ Hema-Product-Info-Generator/
 | GET/POST | `/{store}/blacklist`、`DELETE /:key` | ✓ | 导入黑名单管理 |
 | GET | `/{store}/snapshots`、`/:file/diff`、`POST /:file/restore` | ✓ | 快照列表/差异/恢复（恢复前自动备份） |
 
+**盒马劳动能力（需本机授权或管理员会话，见 §5.9）**
+
+| 方法 | 路径 | 限流桶 | 说明 |
+|---|---|---|:---:|
+| GET | `/api/labour/query` | `labour-query` | `?name=&pageNo=&pageSize=`，按姓名模糊查询人员及能力 |
+| GET | `/api/labour/groups` | — | 分组列表（姓名组 / 能力组 / 快速切换规则，首次启动自动初始化默认能力组与切换规则） |
+| POST | `/api/labour/groups` | — | 新增分组 `{type:name\|cap\|switch, name, data}` |
+| PUT | `/api/labour/groups/:id` | — | 修改分组 `{name, data}`（类型不可改） |
+| DELETE | `/api/labour/groups/:id` | — | 删除分组 |
+| POST | `/api/labour/group-query` | `labour-group` | `{names:[...]}` 姓名组批量查询（最多 30 人，串行 + 3 分钟姓名缓存） |
+| GET | `/api/labour/configs` | `labour-config` | 一级能力配置（缓存 10 分钟，`?refresh=1` 强制刷新） |
+| POST | `/api/labour/sub-capacities` | `labour-sub` | `{codes:[...]}` 批量查询子能力 |
+| POST | `/api/labour/capacity/:laborId` | `labour-save` | `{capacities:[...]}` 保存某人能力 |
+| POST | `/api/labour/capacity-batch` | — | `{items:[{laborId,capacities}]}` 批量保存（≤30 人，串行 + 每人随机 800–1600ms 间隔；姓名组快速切换使用） |
+
 ### 5.3 数据与写一致性
 
 - **持久化层**：`db.js` 打开 `backend/data.db`（可用 `DB_FILE` 换库，便于测试隔离），启动即 `journal_mode=WAL` + `synchronous=NORMAL` 并幂等建表；导出 `db / getMeta / setMeta`。
-- **表结构**（六张业务表 + 一张 meta）：
+- **表结构**（八张业务表 + 一张 meta）：
 
   | 表 | 主键 | 说明 |
   |---|---|---|
@@ -240,7 +262,9 @@ Hema-Product-Info-Generator/
   | `barcode_records` | 自增 `id` | 条码生成记录，`id` 越大越新，读取 `ORDER BY id DESC`，上限 5000 |
   | `announcements` | `id` 文本 | 公告，`images` 以 JSON 字符串存储，`order_index` 排序 |
   | `ums_records` | 自增 `id` | 盒马 UMS 补录记录（`status` = success/failed），仅追加不清理，见 §5.8 |
-  | `query_logs` | 自增 `id` | 库存/补货查询明细（`type` = stock/replenish），每 50 次写入后裁剪到最近 5000 条；重置对应统计项时按类型清空 |
+  | `query_logs` | 自增 `id` | 库存/补货/移库/流水查询明细（`type` = stock/replenish/move/flow，含 `device_code` / `device_remark`），每 50 次写入后裁剪到最近 5000 条；重置对应统计项时按类型清空 |
+  | `device_auth` | `device_id` | 本机授权（`code` 唯一四位识别码、`remark`、`status` 0/1、`ip`、申请/授权时间），见 §5.8 |
+  | `labour_groups` | 自增 `id` | 劳动能力分组（`type` = name/cap/switch，`data` 为 JSON：姓名组 `{names,members}`、能力组 `{codes,subs}`、快速切换 `{on,off,onSubs,offSubs}`），见 §5.9 |
   | `meta` | `k` | 键值：各 store 的 `lastUpdated`、`barcodeRecords:total` 等 |
 
 - **写路径**：所有业务写操作直接调用 better-sqlite3 预编译语句**同步落库**（`db.transaction()` 包裹批量或全量替换），**不再有防抖写文件**；改内存索引与写库在同一段同步代码内完成，因此响应返回时数据已持久化。
@@ -253,7 +277,7 @@ Hema-Product-Info-Generator/
 
 ### 5.4 版本检测与推送
 
-- `WATCHED_FILES` 共 18 项：common.js、scanner.js、app.js、style.css、重量/时间/管理/统计相关 js/css、8 个 html（**不含** libs/*、zcode.js、zcode-lib.js、api-debug.*，见 §10）。
+- `WATCHED_FILES` 共 21 项：common.js、scanner.js、app.js、style.css、重量/时间/管理/统计/劳动能力相关 js/css、9 个 html（**不含** libs/*、zcode.js、zcode-lib.js、api-debug.*，见 §10）。
 - 版本 = 各文件 sha256 前 12 位再次整体哈希前 12 位（`computeContentVersion`）。
 - 检测两种模式：配置了 `FRONTEND_URL` → 每 5 分钟抓远端比对（.env 已配置，走此分支）；否则本地 `fs.watch`（1s 防抖）。
 - 变更后 `broadcastVersionUpdate()` 推给 SSE 客户端（`event:version`，id=updatedAt）；新客户端连上立即推送当前版本；心跳 `event:ping` 20s，socket 生命周期（close/finish/aborted）都做清理。**服务端 SSE 只推送、不做强制刷新**，刷新动作由前端弹窗交给用户。
@@ -292,12 +316,36 @@ Hema-Product-Info-Generator/
 - **deptNo 由商品部门映射**：`resolveStockDeptNo(deptName)` 三级取值——① `UMS_STOCK_DEPT` 非空则**强制**用它；② 命中 `STOCK_DEPT_MAP`；③ 兜底「其他部门」`540104`。`deptName` 由路由用 `productsStore.query(input)` 查本地库取得（商品库「部门」字段，可空）。映射表：蔬菜部 107、标准品部 114、中餐部 024、肉类禽蛋部 110、水果部 108、其他部门 540104、餐饮联营商部 025、海鲜水产部 111、日配部 112、海鲜岛 113、烘焙部 102、卡部 031、行政部 198、物流部 199。**实测（2026-10-17）：deptNo 必须与商品实际所属部门一致，否则接口返回 0 条**——同一 sku 用 107 返回 3 条可售 / 1 条不可售，用 108、113、540104 或不传 deptNo 均为空。
 - **库存 cookie**：`getStockCookie()` 三级取值——① `UMS_STOCK_COOKIE` 明文（优先，不缓存不刷新）；② `UMS_STOCK_COOKIE_URL`（内存缓存 `cachedStockCookie`，失败清缓存重取）；③ 两者都未配置时回退商品接口的共用 cookie（当前线上走这一级）。历史上 `UMS_COOKIE_URL` 返回的是 `ums.hemaos.com` 自己的会话（`JSESSIONID` / `tmp_ums0`），请求 fresh-board 一律 `401`（两套系统登录态不同，且仅加 `WDK_HM_SESSION=true;` 前缀无效——缺的是 `WDKSESSID`）；2026-10-17 该接口改为返回含 `WDKSESSID` / `WDK_UA` / `WDK_SECRET` 的 cookie 后，**同一份 cookie 对 fresh-board 与 `ums.hemaos.com` 均返回 200**，故默认无需再单独配置库存 cookie，① ② 仅作覆盖/兜底。`302` 跳 portal 或 `401/403` 一律返回 `reason:'auth'`，前端提示「库存接口未登录（登录态缺失或已过期）」。
 - **库存响应结构**：`{requestTime, success, message, errMsg, errCode, data:{version, merchantCode, shopCode, skuCode, departmentCode, isSaleList[], noSaleList[]}, ...}`；库位行为 `{locType, locCode, realStockQty, allocateStockQty, realAvailableStock}`，`isSaleList` 含 `locType:'汇总'` 的合计行（接口置于数组首位，前端 `stockTable()` 渲染时挪到该表最后一行）。前端 `renderStockResult()` 按此渲染「可售库位 / 不可售库位」两张表（列：库位类型 / 库位 / 实物库存 / 占用 / 可用库存，内容居中）+ 门店/部门一行（字段统一经 `escapeHtml`），两表皆空时提示「该商品暂无库存数据」；不再做通用解包。
-- 限流分桶 `stock`（同一 IP 每 5 秒 1 次）；只读、不写商品库、不记 `ums_records`，但每次查询会写入 `query_logs`（时间/商品/部门/结果/IP）；`zcode.html` 不提供该按钮。
-- **补货查询（嵌入库存查询弹窗底部）**：条码区不再提供独立的补货按钮；`openStockQueryModal()` 在库存结果下方渲染 `.replenish-embed`（标题 + 筛选区 + 默认 `display:none` 的 `.replenish-result`），由 `initReplenishQuery(root, product)` 绑定「查询」，**点击查询后才展开结果**。调用 `GET /api/products/ums-replenish?input=&from=&to=&status=&pageSize=&pageIndex=`，**`from` / `to` / `status` 均为可选**：缺省 `from=to=今天`（北京时间），缺省状态为 `100,300,900`（前端默认勾选 `11,100,300,900`）；`status` 为逗号分隔的数字串，`11`=已下发（任务状态），其余为操作状态，非法值忽略。后端先查本地库取 `code` 作为 `skuCode`（未命中则直接用输入值），再调 `hema-ums.queryReplenish()`。
+- 限流分桶 `stock`（同一 IP 每 5 秒 1 次）；只读、不写商品库、不记 `ums_records`，但每次查询会写入 `query_logs`（时间/商品/部门/结果/IP/识别码/备注）；`zcode.html` 不提供该按钮。
+- **补货查询（条码区独立按钮）**：条码区的「补货查询」按钮与库存/移库/流水并列，各自打开独立弹窗；`openReplenishQueryModal()` 通过公共弹窗骨架 `openProductQueryModal()` 渲染 `.replenish-embed`（商品信息 + 筛选区 + 默认 `display:none` 的 `.replenish-result`），由 `initReplenishQuery(root, product)` 绑定「查询」，**点击查询后才展开结果**。调用 `GET /api/products/ums-replenish?input=&from=&to=&status=&pageSize=&pageIndex=`，**`from` / `to` / `status` 均为可选**：缺省 `from=to=今天`（北京时间），缺省状态为 `100,300,900`（前端默认勾选 `11,100,300,900`）；`status` 为逗号分隔的数字串，`11`=已下发（任务状态），其余为操作状态，非法值忽略。后端先查本地库取 `code` 作为 `skuCode`（未命中则直接用输入值），再调 `hema-ums.queryReplenish()`。
 - **补货上游**：`UMS_REPLENISH_URL`（默认 `shop.hemaos.com/replenish/listPageOfPost`），**POST JSON**，body `{pageSize, pageIndex, demandTimeFrom, demandTimeTo, statusList, umsTaskDetailStatusList, skuCode}`；请求头需 `Cookie`、`Origin` / `Referer`（`UMS_REPLENISH_ORIGIN`，默认 `https://portalpro.hemaos.com`），以及 `xsrf-token`——**其值取自 Cookie 中的 `X-XSRF-TOKEN`**（后端 `cookieValue()` 解析，缺失则不发送）。`pageSize` 限制 1–200（默认 50）。返回 `{success, data:{dataList, totalCount}}`，路由只回传白名单字段：`skuCode / skuName / skuBarcode / deptName / demandTime / drawTime / demandStatus / taskStatus / umsTaskDetailStatus / type / planQuantity / actualQuantity / fromCabinetCode / toCabinetCode / drawOperatorName / finishTime / outOfStock / umsClosedReason`。**实测（2026-10-17）：真正生效的筛选字段是 `umsTaskDetailStatusList`**——`statusList` 传任意值都不影响结果，故两字段同时传同一组状态。操作状态码：`100` 创建 / `300` 下架完成 / `900` 上架完成 / `999` 关闭。任务状态另走 `taskStatus` 字段：`1` 已创建 / **`11` 已下发** / `20` 执行中 / `30` 已完成 / `31` 已忽略 / `32` 超时关闭 / `33` 已关闭 / `34` 已取消（已下发记录的操作状态为空）。两者是不同维度且为 AND 关系，因此 `queryReplenish()` 在同时勾选时**分两次请求再合并去重**（按 `taskId`/`optOrderNo` 去重，按 `demandTime` 倒序）。`skuCode` 可为空（空则查全店当日约 1700+ 条），路由不做该校验。
 - 前端 `replenishFiltersHtml()` 生成筛选区（开始/结束日期 `input[type=date]`、五个状态复选、查询按钮），`initReplenishQuery(root, product)` 绑定查询逻辑；筛选区默认当天 + `11,100,300,900`（已下发 / 创建 / 下架完成 / 上架完成），校验「开始日期不得晚于结束日期」「至少勾选一个状态」，**点击查询后才把结果区从 `display:none` 展开**。结果以**卡片**展示（`replenishCards()`）：首行为三栏 **补出库位 / 数量 / 补入库位**（`taskStatus === '已下发'` 时数量取 `planQuantity`、标签显示「应补数量」，其余状态取 `actualQuantity`、标签「数量」；统一由 `replenishQty()` 去掉无意义的 `.0`，如 `22.0` → `22`，数值居中放大）；下方依次为操作人、任务领取时间（`drawTime`）/ 任务结束时间（`finishTime`）、任务状态 / 明细状态。**默认只显示第一张**，其余通过 `.rp-toggle` 按钮切换 `.replenish-result.rp-expanded` 展开/收起。
-- 限流分桶 `replenish`（同一 IP 每 5 秒 1 次）；只读、不写商品库、不记 `ums_records`，但每次查询会写入 `query_logs`（时间/商品/状态条件/结果/IP）。
+- 限流分桶 `replenish`（同一 IP 每 5 秒 1 次）；只读、不写商品库、不记 `ums_records`，但每次查询会写入 `query_logs`（时间/商品/状态条件/结果/IP/识别码/备注）。
+- **移库查询（条码区独立按钮）**：`openMoveQueryModal()` 通过公共弹窗骨架渲染 `.move-embed`（操作日期筛选 + 默认 `display:none` 的 `.move-result`），**默认最近 3 天（含今天），且两个日期联动保持 3 天区间**（改开始 → 结束 = 开始 + 2；改结束 → 开始 = 结束 - 2）；`initMoveQuery()` 在点击「查询」后才展开结果。调用 `GET /api/products/ums-move-records?input=&from=&to=&fromLoc=&toLoc=&pageNo=&pageSize=`；`fromLoc` / `toLoc` 为可选的移出/移入库位，后端分别映射到上游原生参数 `fromStorageLocationCode` / `toStorageLocationCode`（实测有效：`skuCode=146736035`、`2026-10-15~2026-10-19` 时无筛选 4 条，`fromStorageLocationCode=AB05003` 3 条、`toStorageLocationCode=DA11111` 1 条）；后端默认同样取最近 3 天（仅传 `to` 时 `from = to - 2`），先用本地库把条码转成商品编码（上游只接受 `skuCode`，传条码返回空数组），再调 `hema-ums.queryMoveRecords()`。上游 `UMS_MOVE_URL`（默认 `soc.hemaos.com/sameDeptMoveRecord/list`）为 **GET**，复用共享 cookie，并把 Cookie 中的 `X-XSRF-TOKEN` 同步到 `xsrf-token` 头；日期按操作时间筛选（含首尾）。返回 `{code:"200", message, success:true, data:[...]}`，**data 是数组、没有 total**，只能用「返回条数 === pageSize」判断是否还有下一页。白名单字段：`recordCode / deptName / barCode / skuCode / skuName / inventoryUnit / fromStorageLocationCode / toStorageLocationCode / toStorageLocationType / quantity / operatorName / operateTime / moveInFunctionArea / removeFunctionArea`。前端以**列表（表格）**展示：列为 **移出库位 / 移入库位 / 数量 / 操作人 / 操作时间**，库位下方用灰色小字标注对应功能区（`moveTable()`）；窄屏可横向滚动（`.move-table` 最小宽度 460px）。限流分桶 `move`；开关 `feature:move_query`（`/api/features` 的 `moveQuery`），每次查询写入 `query_logs`（`type=move`，含识别码/备注）。
+- **流水查询（条码区独立按钮）**：`openFlowQueryModal()` 通过公共弹窗骨架渲染 `.flow-embed`（操作日期默认今天 + 可选库位输入 + 三类枚举筛选 + 查询按钮），点击「查询」后才展开结果，调用 `GET /api/products/ums-flow-records?input=&from=&to=&cabinet=&actionType=&orderType=&planOrderType=&pageNo=&pageSize=`；后端用本地库把条码转成商品编码、并按商品部门映射 `deptCodes`，再调 `hema-ums.queryFlowRecords()`。上游为 **rest-hm WDK 异步接口**（`UMS_FLOW_URL`，默认 `rest-hm.hemaos.com/bundle/http.json`）：① `method=asynRun&paramTypes=com.wdk.olap.dsl.api.RequestParam&params=<JSON>` 提交查询，返回 `taskId` 缓存键字符串；② `method=getAsynResult&paramTypes=java.lang.String&params={"taskId":"..."}` 轮询（最多 8 次、间隔 600ms），结果位于 `result.resultMap.sqlScript.result = {queryResult[], totalCount, fieldList}`。`params` 内固定带上 `nodeKey=GPILogDetailWithoutGroupBy.query`、`warehouseCode`（`UMS_STOCK_WAREHOUSE`）、`merchantCode`、`warehouseId` / `warehouseName` / `userId`（对应 `UMS_FLOW_*` 环境变量）；`cabinetCode` 可空（空=全部库位）。筛选参数（实测）：**业务活动类型 → `inventoryBizType`**（0=全部，11=销售出库，9=移库，…）、**操作单类型 → `orderType`**（数字码，1=收货装箱单、4=拣货单明细、11=移库单…）、**需求单类型 → `planOrderType`**（字符串码，如 `STALL`=同档口移库、`COMMON`=一般补货）。三类枚举前端静态维护（`FLOW_ACTION_OPTIONS` / `FLOW_ORDER_TYPE_OPTIONS` / `FLOW_PLAN_TYPE_OPTIONS`）。前端以列表展示：**时间 / 库位 / 变动 / 结存 / 操作 / 单据类型 / 来源单号**（正数绿色、负数红色），窄屏横向滚动（`.flow-table` 最小宽度 620px）；`total` 超过当前页时提示「显示前 N 条」。限流分桶 `flow`；开关 `feature:flow_query`（`/api/features` 的 `flowQuery`），每次查询写入 `query_logs`（`type=flow`，含识别码/备注）。
+- **本机授权（补货 / 移库 / 流水查询）**：三个查询默认隐藏。首页启动时用 localStorage 的 `__DEVICE_ID__`（随机 UUID）调用 `POST /api/device-auth/claim`，后端在 `device_auth` 表中分配唯一四位识别码（1000–9999，`code` 唯一）。未授权时条码区只显示橙色「点击授权」按钮，弹窗展示识别码并每 3 秒调用 `GET /api/device-auth/status` 轮询；管理员在数据管理页「授权管理」按识别码授权并填写备注（`POST /api/device-auth/authorize`，鉴权）。授权后 `setProductActionButtons()` 才显示三个按钮，页头「By YJC（前后端分离版）」后显示「已授权」；库存查询不受本机授权限制。授权按浏览器区分，清除浏览器数据视为新设备。
 - **补录记录**：每次「获取成功」与「获取失败」都写入 `ums_records` 表（`time / input / status / barcode / code / name / message / ip`）；本地已存在、未请求 UMS 的情况**不记录**。读取接口 `GET /api/products/ums-records`（鉴权，`?page=&pageSize=&keyword=`，关键词对 输入值/条码/编码/名称/说明 做 LIKE 匹配并对 `%` `_` 转义），按 `id DESC` 返回。数据管理页 `data-management.html` 底部「UMS 补录记录」区块展示，登录后自动加载；该区块**仅在「普通商品（products）」数据集下显示**，切换到「散称商品（products-s）」时由 `applyUmsVisibility()` 隐藏并跳过加载（UMS 补录只写入 `products`）。
+
+### 5.9 盒马劳动能力（hema-labour.js）
+
+**用途**：`labour.html` 提供「按姓名查人 → 查看/修改劳动能力」，解决上游 `portalpro.hemaos.com/@labour-manage` 页面不方便按姓名筛选的问题。
+
+- **上游与鉴权**：基址 `UMS_LABOUR_BASE`（默认 `atp-middleware.hemaos.com/portalApi`），Origin/Referer 取 `UMS_LABOUR_ORIGIN`（默认 `portalpro.hemaos.com`）。与 §5.8 共用同一份 UMS cookie（`UMS_COOKIE_URL`），并读取其中的 `X-XSRF-TOKEN` 同步到 `xsrf-token` 头；请求 `redirect:'manual'`，遇 `302/401/403` 或非 JSON 响应即清缓存重试一次（共 2 次尝试），仍失败返回 `reason:'auth'` / `'parse'`。
+- **缓存**：cookie 内存缓存（401/403/302 或非 JSON 时清空重取）；能力配置 `getAllConfigs` 缓存 10 分钟（`?refresh=1` 强制刷新）；子能力按父能力 code 逐项缓存 10 分钟（`Map`），前端另有 `state.subFetched` 去重，避免重复请求。
+- **接口契约（实测）**：
+  - `POST /laborBasic/queryByCondition`，body `{pageNo,pageSize,nameLike}` → `{success,data:{page:{pageNo,pageSize,totalCount,totalPage},data:[{laborId,name,workNo,locationCode,workStatus,capacities[]}]}}`；`capacities[].subCapacities` 为该人已配置的子能力。
+  - `GET /laborCapacity/getAllConfigs` → `{success,data:[{code,name,source,prodType,allowSubCap,groupCode,taskType,remark,canConfig}]}`，实测 99 项、其中 98 项 `canConfig:true`；模块内只保留 `canConfig === true` 的项并输出 `{code,name,allowSubCap}`（`allowSubCap` 兼容 `1 / true`）。
+  - `POST /laborCapacity/getSubCapacityByParent`，body 为**父能力 code 数组**（如 `["pick_back"]`）→ `{success,data:{pick_back:[{code,name,extras,isBackAreaInExtras,isStrategyAreaInExtras,umsPartitionId}]}}`。
+  - `POST /laborCapacity/saveCapacities/{laborId}`，body 为能力数组；字段需按上游改名：前端 `label→name`、`value→code`、`allowSubCapacity→allowSubCap`（`0/1`），子能力项补 `disabled:false`。返回 `{success, message}`。
+- **后端路由**：4 个 labour 上游接口、`group-query` 与 groups CRUD 均使用 `requireLabourAccess`（管理员会话或已授权设备）；上游接口各自使用独立限流桶（`labour-query / labour-group / labour-config / labour-sub / labour-save`，同一 IP 每 5 秒 1 次）。保存前对 `capacities` 做白名单规范化（`name/code/source/prodType/allowSubCap/groupCode/taskType/remark/subCapacities[]`），成功后 `logAction(..., 'save_labour_capacities', 'labour', {laborId,count})`。姓名组查询由 `queryByNames()` 逐个姓名串行调用上游（间隔 250ms、最多 30 人），同名优先、无同名时退回模糊结果，按 `laborId` 去重，并缓存每个姓名的查询结果 3 分钟；返回 `{items, missing, errors}`。
+- **分组管理**：姓名组 / 能力组 / 快速切换规则统一存 SQLite `labour_groups`（`type` + `name` + `data` JSON），由 `/api/labour/groups` CRUD 维护，所有已授权设备共用。首次启动且整表为空时写入默认值：6 个能力组（拣货/补货/上架收货/盘点巡检/品质处置/移库）与 2 条快速切换规则（后场模式：关闭前场合流拣货、开启后场合流拣货+拣打一体；前场模式反向）。`name` 同类型内唯一，`data` 按类型做白名单规范化（姓名组最多 30 人）。
+- **访问控制**：所有 labour 接口使用 `requireLabourAccess`——管理员 `X-Admin-Token` 会话有效，或请求头 `X-Device-Id` 对应的 `device_auth` 记录 `status=1` 时放行；否则返回 401 `device-required` / 403 `device-unauthorized`。`labour.html` 不再要求管理员登录，页面展示本机四位识别码并每 3 秒轮询授权状态，授权后自动进入。
+- **前端 `labour.js`**：`state` 持有人员列表、分页、`catalog`（可配置能力 + 该人已有但不可配置的能力合并，后者 `configurable:false` 只读）、`selected`（code→子能力选择）、`subOptions / subFetched`、筛选词；所有请求自动携带 `X-Device-Id`。`openEditor()` 渲染两列能力卡片；能力列表按优先级分区：`COMMON_CAP_CODES`（常用能力，按预设顺序）→ 服务端能力组（`capGroups`，仅分组展示、不自动勾选）→ 其他能力（按名称排序；筛选时标题变为「匹配结果」），同一能力只出现在第一个命中的分区；勾选且 `allowSubCap` 的能力会展开子能力选项，但**子能力允许不选**（按空数组提交）；保存成功后同步本地 `capacities` 并刷新列表中的能力数。
+- **快速切换**：编辑器「快速切换」栏按服务端规则渲染按钮。点击后只处理规则中的 `off`（取消勾选）与 `on`（勾选），其余已选能力及已选子能力保持不变；`offSubs` 指定子能力时仅移除这些子能力、保留父能力，`onSubs` 指定子能力时连同父能力一起勾选。新开启且支持子能力的能力会按需批量拉取子选项。规则在「分组设置 → 快速切换」标签页维护（规则名 + 关闭/开启能力，勾选父能力后可继续勾选子能力，禁止同一能力同时出现在开启和关闭中）。
+- **姓名组批量切换**：姓名组查询成功后，表格上方渲染「组内快速切换」；点击规则会对组内每人按其现有能力应用同一规则，再调用 `POST /api/labour/capacity-batch` 批量保存（>30 人时自动分批；服务端逐人串行保存，每人之间随机等待 800–1600ms），仅规则涉及的能力被改动，状态栏汇总成功/失败人数。
+- **子能力缓存**：前端 `subOptionCache`（页面级）与服务端 `subCapacityCache`（10 分钟）双层缓存；能力配置加载后一次性预取所有支持子能力的一级能力，后续个人编辑、能力组与快速切换配置均复用缓存，不重复请求上游。
+- **姓名组**：分组保存在服务端 `labour_groups`（`type=name`，`data={names,members}`），支持在「管理分组 → 姓名组」中新增/编辑/删除，每组最多 30 人、姓名可用逗号/顿号/分号/换行分隔。点击组标签调用 `POST /api/labour/group-query`，结果合并为一张不分页的人员表；状态栏汇总「组内命中人数 / 未找到姓名 / 查询失败姓名」。查询成功后会把组内成员的 `{name, workNo, laborId}` 写回 `members`；每行「移出分组」按工号（无工号时按 `laborId`，再回退姓名）定位，避免同名误删；组内清空后自动删除分组。**同名不同工号**：首次查询返回全部同名匹配并写入 `members`；之后查询先用 `members` 的工号过滤结果（`filterGroupPeople`），因此移出的人不会再次出现，未返回的姓名则保留原工号记录。
+- **页面加载**：`labour.html` 与其他页面一致，用 `document.write` 注入带版本号的 `common.js` / `labour.js` / `labour.css`；`common.js` 的 `PAGE_JS_MAP` 登记 `'labour.html': 'labour.js'`。
 
 ---
 
@@ -311,7 +359,9 @@ blacklist         id, store, key, note, added_at                    导入黑名
 barcode_records   id, time, barcode, name, type                     生成记录（≤5000，id 降序即最新在前）
 announcements     id, enabled, mode, title, content, images(JSON), order_index, created_at, updated_at
 ums_records       id, time, input, status, barcode, code, name, message, ip     UMS 补录记录（id 降序）
-query_logs        id, time, type, input, sku_code, sku_name, dept_name, detail, result, ip   库存/补货查询明细（≤5000）
+query_logs        id, time, type, input, sku_code, sku_name, dept_name, detail, result, ip, device_code, device_remark   四类查询明细（≤5000）
+device_auth       device_id, code, remark, status, ip, created_at, authorized_at    本机授权（code 唯一）
+labour_groups     id, type, name, data(JSON), sort, created_at, updated_at          姓名组/能力组/快速切换规则（data 含 subs/onSubs/offSubs）
 meta              k, v                                               lastUpdated / barcodeRecords:total 等
 ```
 
@@ -358,6 +408,8 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 | `UMS_ITEM_URL` | `fresh-board.hemaos.com/portalSkuInfo/listSkuInfo` | 盒马 UMS 商品查询接口（门户 SKU 列表） |
 | `UMS_ITEM_PARAM` | `skuName` | 商品查询接口的关键词参数名 |
 | `UMS_BARCODE_URL` | `ums.hemaos.com/.../querySearchItemWithCargoOwner.json` | 条码补全接口（新门户接口不返回条码，缺失时按 skuCode 回查） |
+| `UMS_LABOUR_BASE` | `atp-middleware.hemaos.com/portalApi` | 劳动能力接口基址（hema-labour.js） |
+| `UMS_LABOUR_ORIGIN` | `portalpro.hemaos.com` | 劳动能力接口的 Origin / Referer |
 
 ---
 

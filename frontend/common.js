@@ -20,7 +20,8 @@ var PAGE_JS_MAP = {
     'time-barcode.html': 'time-barcode.js',
     'data-management.html': 'data-management.js',
     'stats.html': 'stats.js',
-    'zcode.html': 'zcode.js'
+    'zcode.html': 'zcode.js',
+    'labour.html': 'labour.js'
 };
 
 // 获取当前页面 HTML 文件名

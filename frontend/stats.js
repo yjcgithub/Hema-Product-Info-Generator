@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
 const dom = {
     refreshBtn: document.getElementById('refreshBtn'),
     resetBtn: document.getElementById('resetBtn'),
@@ -129,7 +129,7 @@ let barcodeTypeFilter = ''; // ''=全部 | standard | weight | time | zcode
 let queryPage = 1;
 let queryPageSize = 20;
 let queryTotalPages = 1;
-let queryTypeFilter = ''; // ''=全部 | stock | replenish
+let queryTypeFilter = ''; // ''=全部 | stock | replenish | move | flow
 
 // ====== 日志分页状态 ======
 let logPage = 1;
@@ -552,9 +552,9 @@ function clearAuthState() {
     }
     // 查询明细：清空并隐藏筛选
     if (dom.queryRecordsTable) {
-        dom.queryRecordsTable.innerHTML = '<tr><td colspan="8" class="empty-tip">需管理员登录后查看</td></tr>';
+        dom.queryRecordsTable.innerHTML = '<tr><td colspan="10" class="empty-tip">需管理员登录后查看</td></tr>';
     }
-    if (dom.queryRecordsSub) dom.queryRecordsSub.textContent = '库存 / 补货查询记录';
+    if (dom.queryRecordsSub) dom.queryRecordsSub.textContent = '库存 / 补货 / 移库 / 流水查询记录';
     if (dom.queryRecordsPagination) dom.queryRecordsPagination.style.display = 'none';
     if (dom.queryTypeFilter) dom.queryTypeFilter.style.display = 'none';
     queryTypeFilter = '';
@@ -932,7 +932,7 @@ function renderBarcodeRecords(data) {
     }).join('');
 }
 
-// ====== 加载库存 / 补货查询明细 ======
+// ====== 加载库存 / 补货 / 移库 / 流水查询明细 ======
 function loadQueryRecords() {
     if (!adminToken || tokenExpiresAt <= Date.now()) return;
     if (!dom.queryRecordsTable) return;
@@ -956,7 +956,7 @@ function loadQueryRecords() {
     .catch(() => {});
 }
 
-// ====== 渲染库存 / 补货查询明细 ======
+// ====== 渲染库存 / 补货 / 移库 / 流水查询明细 ======
 function renderQueryRecords(data) {
     const records = data.records || [];
     const total = data.total || 0;
@@ -973,9 +973,14 @@ function renderQueryRecords(data) {
     }
 
     if (records.length === 0) {
-        const emptyText = queryTypeFilter === 'stock' ? '暂无库存查询记录'
-            : queryTypeFilter === 'replenish' ? '暂无补货查询记录' : '暂无查询记录';
-        dom.queryRecordsTable.innerHTML = '<tr><td colspan="8" class="empty-tip">' + emptyText + '</td></tr>';
+        const emptyMap = {
+            stock: '暂无库存查询记录',
+            replenish: '暂无补货查询记录',
+            move: '暂无移库查询记录',
+            flow: '暂无流水查询记录'
+        };
+        const emptyText = emptyMap[queryTypeFilter] || '暂无查询记录';
+        dom.queryRecordsTable.innerHTML = '<tr><td colspan="10" class="empty-tip">' + emptyText + '</td></tr>';
         if (dom.queryRecordsPagination) dom.queryRecordsPagination.style.display = 'none';
         return;
     }
@@ -986,7 +991,7 @@ function renderQueryRecords(data) {
     if (dom.queryNextBtn) dom.queryNextBtn.disabled = page >= totalPages;
     if (dom.queryPageSize) dom.queryPageSize.value = String(pageSize);
 
-    const typeMap = { stock: '库存查询', replenish: '补货查询' };
+    const typeMap = { stock: '库存查询', replenish: '补货查询', move: '移库查询', flow: '流水查询' };
 
     dom.queryRecordsTable.innerHTML = records.map(rec => {
         const time = rec.time ? formatBeijingDateTime(new Date(rec.time)) : '-';
@@ -995,6 +1000,8 @@ function renderQueryRecords(data) {
         return '<tr>' +
             '<td class="record-time">' + time + '</td>' +
             '<td><span class="' + typeClass + '">' + typeLabel + '</span></td>' +
+            '<td class="record-code">' + escapeHtml(rec.device_code || '-') + '</td>' +
+            '<td class="record-name">' + escapeHtml(rec.device_remark || '-') + '</td>' +
             '<td class="record-barcode">' + escapeHtml(rec.input || '-') + '</td>' +
             '<td class="record-name">' + escapeHtml(rec.sku_name || '-') + '</td>' +
             '<td class="record-name">' + escapeHtml(rec.dept_name || '-') + '</td>' +

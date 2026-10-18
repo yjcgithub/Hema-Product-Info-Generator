@@ -25,6 +25,17 @@ const BARCODE_URL = process.env.UMS_BARCODE_URL || 'https://ums.hemaos.com/base/
 const REPLENISH_URL = process.env.UMS_REPLENISH_URL || 'https://shop.hemaos.com/replenish/listPageOfPost';
 const REPLENISH_ORIGIN = process.env.UMS_REPLENISH_ORIGIN || 'https://portalpro.hemaos.com';
 const REPLENISH_STATUS_DEFAULT = ['100', '300', '900'];
+// 移库记录查询接口（soc 子系统）：GET，按操作日期 + 商品编码分页查询
+const MOVE_URL = process.env.UMS_MOVE_URL || 'https://soc.hemaos.com/sameDeptMoveRecord/list';
+const MOVE_ORIGIN = process.env.UMS_MOVE_ORIGIN || 'https://soc.hemaos.com';
+// 流水查询（rest-hm WDK 异步查询）：先 asynRun 拿 taskId，再 getAsynResult 轮询结果
+const FLOW_URL = process.env.UMS_FLOW_URL || 'https://rest-hm.hemaos.com/bundle/http.json';
+const FLOW_ORIGIN = process.env.UMS_FLOW_ORIGIN || 'https://portalpro.hemaos.com';
+const FLOW_NODE_KEY = process.env.UMS_FLOW_NODE_KEY || 'GPILogDetailWithoutGroupBy.query';
+const FLOW_WAREHOUSE_ID = process.env.UMS_FLOW_WAREHOUSE_ID || '24442432';
+const FLOW_WAREHOUSE_NAME = process.env.UMS_FLOW_WAREHOUSE_NAME || '昆明盒马鲜生顺城购物中心店';
+const FLOW_USER_ID = process.env.UMS_FLOW_USER_ID || '519860016';
+const FLOW_MERCHANT_CODE = process.env.UMS_FLOW_MERCHANT_CODE || 'HM';
 // 库存接口（fresh-board）：与商品接口不是同一套登录态，cookie 来源单独配置
 const STOCK_URL = process.env.UMS_STOCK_URL || 'https://fresh-board.hemaos.com/stockoutOrder/findCurrentStocks';
 const STOCK_PARAM = process.env.UMS_STOCK_PARAM || 'skuCode';
@@ -595,5 +606,248 @@ async function queryReplenish(opts) {
   return { ok: true, items: items, total: Math.max(total, items.length) };
 }
 
-module.exports = { queryItem, searchItems, queryStock, queryReplenish, getDeptNameByCode };
+/**
+ * 查询同部门移库记录（soc 子系统，只读）
+ *
+ * 接口：GET {UMS_MOVE_URL}?operateStartDate=&operateEndDate=&skuCode=&fromStorageLocationCode=&toStorageLocationCode=&pageNo=&pageSize=
+ * 登录态：复用商品接口的共用 cookie，并把其中的 X-XSRF-TOKEN 同步到 xsrf-token 请求头。
+ * 说明：skuCode 只接受商品编码（不支持条码）；日期按操作时间筛选、含首尾；
+ *       fromStorageLocationCode / toStorageLocationCode 为上游原生支持的移出/移入库位筛选；
+ *       返回 data 是数组且没有 total，需用「返回条数 === pageSize」判断是否还有下一页。
+ *
+ * @param {{skuCode?:string, from:string, to:string, fromLoc?:string, toLoc?:string, pageNo?:number, pageSize?:number}} opts
+ * @returns {Promise<{ok:boolean, items?:Array, pageNo?:number, pageSize?:number, reason?:string, message?:string}>}
+ */
+async function queryMoveRecords(opts) {
+  const options = opts || {};
+  const skuCode = String(options.skuCode == null ? '' : options.skuCode).trim();
+  const from = String(options.from || '').trim();
+  const to = String(options.to || '').trim();
+  const fromLoc = String(options.fromLoc == null ? '' : options.fromLoc).trim();
+  const toLoc = String(options.toLoc == null ? '' : options.toLoc).trim();
+  const pageNo = Math.max(1, parseInt(options.pageNo, 10) || 1);
+  const pageSize = Math.max(1, Math.min(100, parseInt(options.pageSize, 10) || 50));
+  if (!from || !to) {
+    return { ok: false, reason: 'invalid', message: '请选择操作日期' };
+  }
+
+  const params = [
+    ['operateStartDate', from],
+    ['operateEndDate', to],
+    ['pageNo', pageNo],
+    ['pageSize', pageSize]
+  ];
+  if (skuCode) params.push(['skuCode', skuCode]);
+  if (fromLoc) params.push(['fromStorageLocationCode', fromLoc]);
+  if (toLoc) params.push(['toStorageLocationCode', toLoc]);
+  const query = params.map(p => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1])).join('&');
+  const url = MOVE_URL + (MOVE_URL.includes('?') ? '&' : '?') + query;
+
+  let lastError = '移库查询失败';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let cookie;
+    try {
+      cookie = await getCookie(attempt > 0);
+    } catch (err) {
+      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
+    }
+
+    const headers = {
+      'accept': 'application/json, text/plain, */*',
+      'Cookie': cookie,
+      'Origin': MOVE_ORIGIN,
+      'Referer': `${MOVE_ORIGIN}/`,
+      'User-Agent': UA
+    };
+    const xsrf = cookieValue(cookie, 'X-XSRF-TOKEN');
+    if (xsrf) headers['xsrf-token'] = xsrf;
+
+    let res;
+    try {
+      res = await fetchWithTimeout(url, { headers: headers, redirect: 'manual' });
+    } catch (err) {
+      lastError = `请求移库接口失败：${err.message}`;
+      continue;
+    }
+
+    if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
+      cachedCookie = null;
+      lastError = '移库接口未登录（登录态缺失或已过期）';
+      continue;
+    }
+    if (!res.ok) {
+      lastError = `移库接口 HTTP ${res.status}`;
+      continue;
+    }
+
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      cachedCookie = null;
+      lastError = '移库接口返回非 JSON（登录态可能已失效）';
+      continue;
+    }
+    if (data.success === false || (data.code !== undefined && String(data.code) !== '200')) {
+      return { ok: false, reason: 'upstream', message: data.message || data.msg || '移库接口返回异常' };
+    }
+    return {
+      ok: true,
+      items: Array.isArray(data.data) ? data.data : [],
+      pageNo: pageNo,
+      pageSize: pageSize
+    };
+  }
+
+  return { ok: false, reason: 'upstream', message: lastError };
+}
+
+/**
+ * 查询库存流水（rest-hm WDK 异步接口，只读）
+ *
+ * 流程：① method=asynRun 提交查询，返回 taskId（缓存键字符串）；
+ *      ② method=getAsynResult&paramTypes=java.lang.String&params={"taskId":"..."} 轮询，
+ *         result.resultMap.sqlScript.result = { queryResult[], totalCount, fieldList }。
+ * 说明：cabinetCode 可为空（空则查全部库位）；日期按操作时间筛选（含首尾，北京时间）；
+ *       deptCodes 由商品部门名称映射（未维护则不传）。
+ *
+ * @param {{skuCode:string, from:string, to:string, cabinetCode?:string, deptName?:string, pageNo?:number, pageSize?:number}} opts
+ */
+async function queryFlowRecords(opts) {
+  const options = opts || {};
+  const skuCode = String(options.skuCode == null ? '' : options.skuCode).trim();
+  const from = String(options.from || '').trim();
+  const to = String(options.to || '').trim();
+  const cabinetCode = String(options.cabinetCode == null ? '' : options.cabinetCode).trim();
+  // 业务活动类型（inventoryBizType，0=全部）、操作单类型（orderType，数字码）、需求单类型（planOrderType，字符串码）
+  const actionType = String(options.actionType == null ? '' : options.actionType).trim() || '0';
+  const orderType = String(options.orderType == null ? '' : options.orderType).trim();
+  const planOrderType = String(options.planOrderType == null ? '' : options.planOrderType).trim();
+  const deptName = String(options.deptName || '').trim().replace(/\s+/g, '');
+  const deptCodes = deptName ? (STOCK_DEPT_MAP[deptName] || '') : '';
+  const pageNo = Math.max(1, parseInt(options.pageNo, 10) || 1);
+  const pageSize = Math.max(1, Math.min(100, parseInt(options.pageSize, 10) || 50));
+  if (!skuCode) return { ok: false, reason: 'invalid', message: '缺少商品编码' };
+  if (!from || !to) return { ok: false, reason: 'invalid', message: '请选择查询日期' };
+
+  const flowParams = {
+    queryBeginTime: from + ' 00:00:00',
+    queryEndTime: to + ' 23:59:59',
+    cabinetCode: cabinetCode,
+    inventoryBizType: actionType,
+    skuCode: skuCode,
+    warehouseCode: STOCK_WAREHOUSE,
+    merchantCode: FLOW_MERCHANT_CODE,
+    warehouseId: /^\d+$/.test(FLOW_WAREHOUSE_ID) ? Number(FLOW_WAREHOUSE_ID) : FLOW_WAREHOUSE_ID,
+    warehouseType: 1,
+    warehouseName: FLOW_WAREHOUSE_NAME,
+    userId: /^\d+$/.test(FLOW_USER_ID) ? Number(FLOW_USER_ID) : FLOW_USER_ID,
+    deptCodes: deptCodes
+  };
+  if (orderType) flowParams.orderType = /^\d+$/.test(orderType) ? Number(orderType) : orderType;
+  if (planOrderType) flowParams.planOrderType = planOrderType;
+
+  const requestParam = {
+    requestParam: {
+      pageQuery: { needTotalCount: true, pageSize: pageSize, pageNum: pageNo },
+      nodeKey: FLOW_NODE_KEY,
+      params: flowParams
+    }
+  };
+  const runUrl = FLOW_URL +
+    '?spiId=wdk-dsl-spi&spiVersion=1.0.0&method=asynRun&bundleId=wdk-dsl-spi_wdk_ums_metrics' +
+    '&paramTypes=com.wdk.olap.dsl.api.RequestParam&params=' + encodeURIComponent(JSON.stringify(requestParam));
+
+  let lastError = '流水查询失败';
+  outer:
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let cookie;
+    try {
+      cookie = await getCookie(attempt > 0);
+    } catch (err) {
+      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
+    }
+
+    const headers = {
+      'accept': 'application/json, text/plain, */*',
+      'Cookie': cookie,
+      'Origin': FLOW_ORIGIN,
+      'Referer': `${FLOW_ORIGIN}/`,
+      'User-Agent': UA
+    };
+    const xsrf = cookieValue(cookie, 'X-XSRF-TOKEN');
+    if (xsrf) headers['xsrf-token'] = xsrf;
+
+    // ① 提交异步查询，拿到 taskId
+    let taskId = '';
+    try {
+      const r = await fetchWithTimeout(runUrl, { headers: headers, redirect: 'manual' });
+      if ([301, 302, 303, 307, 308, 401, 403].includes(r.status)) {
+        cachedCookie = null;
+        lastError = '流水接口未登录（登录态缺失或已过期）';
+        continue;
+      }
+      if (!r.ok) {
+        lastError = `流水接口 HTTP ${r.status}`;
+        continue;
+      }
+      const data = await r.json();
+      if (!data.success || typeof data.result !== 'string') {
+        return { ok: false, reason: 'upstream', message: data.errorMsg || data.message || '流水查询启动失败' };
+      }
+      taskId = data.result;
+    } catch (err) {
+      cachedCookie = null;
+      lastError = '流水接口返回非 JSON（登录态可能已失效）';
+      continue;
+    }
+
+    // ② 轮询异步结果（最多 8 次，间隔 600ms）
+    const pollUrl = FLOW_URL +
+      '?spiId=wdk-dsl-spi&spiVersion=1.0.0&method=getAsynResult&bundleId=wdk-dsl-spi_wdk_ums_metrics' +
+      '&paramTypes=java.lang.String&params=' + encodeURIComponent(JSON.stringify({ taskId: taskId }));
+
+    for (let i = 0; i < 8; i++) {
+      let data;
+      try {
+        const r = await fetchWithTimeout(pollUrl, { headers: headers, redirect: 'manual' });
+        if ([301, 302, 303, 307, 308, 401, 403].includes(r.status)) {
+          cachedCookie = null;
+          lastError = '流水接口未登录（登录态缺失或已过期）';
+          continue outer;
+        }
+        if (!r.ok) {
+          lastError = `流水接口 HTTP ${r.status}`;
+          break;
+        }
+        data = await r.json();
+      } catch (err) {
+        lastError = '流水接口返回非 JSON（登录态可能已失效）';
+        break;
+      }
+      if (!data.success) {
+        return { ok: false, reason: 'upstream', message: data.errorMsg || data.message || '流水查询失败' };
+      }
+      const result = data.result || {};
+      const sqlResult = result.resultMap && result.resultMap.sqlScript && result.resultMap.sqlScript.result;
+      if (sqlResult) {
+        return {
+          ok: true,
+          items: Array.isArray(sqlResult.queryResult) ? sqlResult.queryResult : [],
+          total: Number(sqlResult.totalCount) || 0,
+          pageNo: pageNo,
+          pageSize: pageSize
+        };
+      }
+      // status=running 或结果尚未生成，稍后重试
+      await new Promise(resolve => setTimeout(resolve, 600));
+    }
+    return { ok: false, reason: 'timeout', message: '流水查询超时，请稍后重试' };
+  }
+
+  return { ok: false, reason: 'upstream', message: lastError };
+}
+
+module.exports = { queryItem, searchItems, queryStock, queryReplenish, queryMoveRecords, queryFlowRecords, getDeptNameByCode };
 

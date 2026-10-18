@@ -38,6 +38,7 @@ Hema-Product-Info-Generator/
 │   ├── zcode.html / zcode.js / zcode-lib.js # 折扣码（Z 码）
 │   ├── data-management.html/.js/.css        # 数据管理后台
 │   ├── stats.html / stats.js / stats.css    # 使用量看板
+│   ├── labour.html / labour.js / labour.css  # 劳动能力查询 / 修改
 │   ├── api-debug.html/.js/.css              # API 调试
 │   ├── common.js / scanner.js               # 公共库 / 扫码
 │   ├── style.css / index.html
@@ -46,6 +47,7 @@ Hema-Product-Info-Generator/
 │   ├── server.js             # 主服务（Express）
 │   ├── db.js / data.db       # SQLite 持久化层 / 数据库文件
 │   ├── hema-ums.js           # 盒马 UMS 商品查询客户端（cookie 缓存 + 刷新重试）
+│   ├── hema-labour.js        # 盒马劳动能力客户端（人员查询 / 能力配置 / 保存）
 │   ├── auth.js / logger.js   # 认证 / 日志
 │   ├── package.json / .env
 │   ├── products.json / products_s.json      # 首次导入源 / 回滚备份
@@ -105,12 +107,22 @@ http://localhost:3000/tm.html
 | `UMS_BARCODE_URL` | `https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json` | 条码补全接口（新门户接口不返回条码，缺失时按 skuCode 回查） |
 | `UMS_REPLENISH_URL` | `https://shop.hemaos.com/replenish/listPageOfPost` | 补货单查询接口（POST JSON） |
 | `UMS_REPLENISH_ORIGIN` | `https://portalpro.hemaos.com` | 补货接口的 Origin / Referer |
+| `UMS_MOVE_URL` | `https://soc.hemaos.com/sameDeptMoveRecord/list` | 同部门移库记录查询接口（GET） |
+| `UMS_MOVE_ORIGIN` | `https://soc.hemaos.com` | 移库接口的 Origin / Referer |
+| `UMS_FLOW_URL` | `https://rest-hm.hemaos.com/bundle/http.json` | 库存流水查询接口（WDK 异步：asynRun + getAsynResult） |
+| `UMS_FLOW_ORIGIN` | `https://portalpro.hemaos.com` | 流水接口的 Origin / Referer |
+| `UMS_FLOW_WAREHOUSE_ID` | `24442432` | 流水查询的门店 `warehouseId` |
+| `UMS_FLOW_WAREHOUSE_NAME` | `昆明盒马鲜生顺城购物中心店` | 流水查询的门店名称 |
+| `UMS_FLOW_USER_ID` | `519860016` | 流水查询的用户 ID（上游必填） |
+| `UMS_FLOW_MERCHANT_CODE` | `HM` | 流水查询的商户码 |
 | `UMS_STOCK_URL` | `https://fresh-board.hemaos.com/stockoutOrder/findCurrentStocks` | 库存查询接口（`skuCode`+`warehouseCode`+`deptNo`） |
 | `UMS_STOCK_PARAM` | `skuCode` | 库存接口的 sku 参数名 |
 | `UMS_STOCK_WAREHOUSE` | `20005` | 库存接口的 `warehouseCode` |
 | `UMS_STOCK_DEPT` | —（空） | **强制**指定库存接口 `deptNo`；留空则按商品的「部门」字段映射（未维护/未命中 → `540104` 其他部门）。**部门必须与商品实际所属部门一致，否则接口返回 0 条** |
 | `UMS_STOCK_COOKIE` | — | 库存接口 cookie 明文（**可选覆盖**；默认回退 `UMS_COOKIE_URL` 的 cookie，该接口现已返回同时适用于 fresh-board 的会话） |
 | `UMS_STOCK_COOKIE_URL` | — | 库存 cookie 接口（返回 `{cookie,backup}`；**可选**，未配 `UMS_STOCK_COOKIE` 时使用；两者都不配则回退共用 UMS cookie） |
+| `UMS_LABOUR_BASE` | `https://atp-middleware.hemaos.com/portalApi` | 劳动能力接口基址 |
+| `UMS_LABOUR_ORIGIN` | `https://portalpro.hemaos.com` | 劳动能力接口的 Origin / Referer |
 | `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
 
@@ -135,21 +147,37 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET/POST/PUT/DELETE | `/api/announcements*` | 公告管理（鉴权） |
 | GET | `/api/stats` | 统计总览 |
 | GET | `/api/stats/barcode-records` | 条码生成记录（鉴权，分页，`?type=standard|weight|time|zcode` 可按类型筛选） |
-| GET | `/api/stats/query-records` | 库存/补货查询明细（鉴权，分页，`?type=stock|replenish&keyword=`） |
-| GET/PUT | `/api/features` | 功能开关：GET 公开读取，PUT 需鉴权；`{stockQuery, replenishQuery}` |
+| GET | `/api/stats/query-records` | 库存/补货/移库/流水查询明细（鉴权，分页，`?type=stock|replenish|move|flow&keyword=`；含授权识别码 `device_code` 与备注 `device_remark`） |
+| GET/PUT | `/api/features` | 功能开关：GET 公开读取，PUT 需鉴权；`{stockQuery, replenishQuery, moveQuery, flowQuery}` |
+| POST | `/api/device-auth/claim` | 申请/获取本机四位识别码（公开，`{deviceId}`；同一设备重复调用返回同一个码） |
+| GET | `/api/device-auth/status` | 查询本机授权状态（公开，`?deviceId=`，首页每 3 秒轮询） |
+| GET | `/api/device-auth/list` | 本机授权列表（鉴权，含识别码 / 状态 / 备注 / 申请时间 / IP） |
+| POST | `/api/device-auth/authorize` | 授权 / 取消授权 / 保存备注（鉴权，`{code, remark, authorized}`） |
 | GET | `/api/logs` | 日志查询（鉴权） |
 | GET | `/api/products`、`/api/products-s` | `/list` `/query` `/search` `/export` `/import` `/blacklist` `/snapshots` 等 |
 | POST | `/api/products/ums-fetch` | 本地查不到时从盒马 UMS 拉取并入库（公开，`{input}` 须纯数字；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-search` | 盒马 UMS 文本检索，返回候选商品列表（公开，`?keyword=&limit=`；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-stock` | 盒马 UMS 库存查询，返回库存数据（公开，`?input=`；只读不写库；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-replenish` | 盒马补货单查询（公开，`?input=&from=&to=&status=`，日期区间与状态均为可选，缺省今天 + `100,300,900`；`status=11` 表示已下发任务状态；只读不写库；IP 限流 1 次/5 秒） |
+| GET | `/api/products/ums-move-records` | 盒马同部门移库记录（公开，`?input=&from=&to=&fromLoc=&toLoc=&pageNo=&pageSize=`，日期缺省今天，库位可选；按操作时间筛选，只读不写库；IP 限流 1 次/5 秒） |
+| GET | `/api/products/ums-flow-records` | 盒马库存流水（公开，`?input=&from=&to=&cabinet=&actionType=&orderType=&planOrderType=&pageNo=&pageSize=`，日期缺省今天、库位可空；`actionType`=业务活动类型（0 全部）、`orderType`=操作单类型数字码、`planOrderType`=需求单类型字符串码；只读不写库；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-records` | UMS 补录记录（鉴权，`?page=&pageSize=&keyword=`） |
+| GET | `/api/labour/query` | 劳动能力人员查询（需本机授权，`?name=&pageNo=&pageSize=`；IP 限流 1 次/5 秒） |
+| GET | `/api/labour/groups` | 分组列表（需本机授权，返回姓名组 / 能力组 / 快速切换规则） |
+| POST | `/api/labour/groups` | 新增分组（需本机授权，`{type:'name'\|'cap'\|'switch', name, data}`） |
+| PUT | `/api/labour/groups/:id` | 修改分组（需本机授权，`{name, data}`） |
+| DELETE | `/api/labour/groups/:id` | 删除分组（需本机授权） |
+| POST | `/api/labour/group-query` | 姓名组批量查询（需本机授权，`{names:[...]}`，最多 30 人；服务端串行查询并按姓名缓存 3 分钟） |
+| GET | `/api/labour/configs` | 一级能力配置（需本机授权，服务端缓存 10 分钟，`?refresh=1` 强制刷新） |
+| POST | `/api/labour/sub-capacities` | 批量查询子能力（需本机授权，`{codes:[...]}`） |
+| POST | `/api/labour/capacity/:laborId` | 保存某人的劳动能力（需本机授权，`{capacities:[...]}`） |
+| POST | `/api/labour/capacity-batch` | 批量保存劳动能力（需本机授权，`{items:[{laborId,capacities}]}`，最多 30 人/次；姓名组快速切换使用） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
 
 ## 数据与持久化
 
-- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`query_logs`（库存/补货查询明细，上限 5000）、`meta`（元数据）七张表。
+- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`query_logs`（库存/补货/移库/流水查询明细，含识别码与备注，上限 5000）、`device_auth`（本机授权，四位识别码 + 备注）、`labour_groups`（劳动能力分组：姓名组 / 能力组 / 快速切换规则）、`meta`（元数据）九张表。
 - **首次启动**时若库中对应数据为空，会自动从 `backend/` 下的旧 JSON 导入（`products.json`、`products_s.json`、`*-blacklist.json`、`barcode-records.json`、`announcement.json`）；导入后这些 JSON 保留作为**回滚备份**，不再被写入。
 - 写操作同步落库（事务保证），查询仍走内存索引，因此响应速度不受数据库影响。
 - `stats.json`（使用量统计）与 `snapshots/*.json`（商品快照）仍为 JSON 文件；统计沿用 2 秒防抖 + `.tmp` rename 原子写。

@@ -1,0 +1,322 @@
+/**
+ * hema-labour.js - 盒马劳动能力查询 / 修改（atp-middleware，只读查询 + 能力保存）
+ *
+ * 上游：
+ *   POST {LABOUR_BASE}/laborBasic/queryByCondition         按姓名分页查询人员及能力
+ *   GET  {LABOUR_BASE}/laborCapacity/getAllConfigs         一级能力配置（仅 canConfig=true）
+ *   POST {LABOUR_BASE}/laborCapacity/getSubCapacityByParent 批量查询子能力（body 为父能力 code 数组）
+ *   POST {LABOUR_BASE}/laborCapacity/saveCapacities/:laborId 保存某人能力
+ *
+ * 登录态：与商品接口共用 cookie（含 WDKSESSID / WDK_SECRET / WDK_UA），
+ *        并把 Cookie 中的 X-XSRF-TOKEN 同步到 xsrf-token 请求头。
+ */
+const LABOUR_BASE = (process.env.UMS_LABOUR_BASE || 'https://atp-middleware.hemaos.com/portalApi').replace(/\/+$/, '');
+const LABOUR_ORIGIN = process.env.UMS_LABOUR_ORIGIN || 'https://portalpro.hemaos.com';
+const COOKIE_URL = process.env.UMS_COOKIE_URL || 'https://api.yjmc.xyz/hpe/api/ums/cookie';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const TIMEOUT_MS = 10000;
+// 配置类数据缓存时间：尽量减少对上游的重复请求
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+let cachedCookie = null;
+let configsCache = { at: 0, items: null };
+const subCapacityCache = new Map(); // parentCode -> { at, items }
+// 按姓名查询的短时缓存：姓名组批量查询时避免重复打上游
+const personCache = new Map(); // name -> { at, items }
+const NAME_CACHE_TTL_MS = 3 * 60 * 1000;
+const GROUP_QUERY_MAX = 30;
+const GROUP_QUERY_DELAY_MS = 250;
+
+function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  return fetch(url, { ...options, signal: controller.signal })
+    .finally(() => clearTimeout(timer));
+}
+
+function cookieValue(cookie, name) {
+  for (const part of String(cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+}
+
+async function fetchCookie() {
+  const res = await fetchWithTimeout(COOKIE_URL, { headers: { 'User-Agent': UA } });
+  if (!res.ok) throw new Error(`cookie 接口 HTTP ${res.status}`);
+  const data = await res.json();
+  const cookie = data && typeof data.cookie === 'string' ? data.cookie.trim() : '';
+  if (!cookie) throw new Error('cookie 接口未返回有效 cookie');
+  cachedCookie = cookie;
+  return cookie;
+}
+
+async function getCookie(force) {
+  if (!force && cachedCookie) return cachedCookie;
+  return fetchCookie();
+}
+
+/**
+ * 调用 labour 上游接口
+ * @returns {Promise<{ok:boolean, data?:any, message?:string, reason?:string}>}
+ */
+async function request(path, method, body) {
+  let lastError = '劳动能力接口请求失败';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let cookie;
+    try {
+      cookie = await getCookie(attempt > 0);
+    } catch (err) {
+      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
+    }
+
+    const xsrf = cookieValue(cookie, 'X-XSRF-TOKEN');
+    const headers = {
+      accept: 'application/json, text/plain, */*',
+      Cookie: cookie,
+      Origin: LABOUR_ORIGIN,
+      Referer: `${LABOUR_ORIGIN}/`,
+      'User-Agent': UA
+    };
+    if (body !== undefined) headers['content-type'] = 'application/json;charset=UTF-8';
+    if (xsrf) headers['xsrf-token'] = xsrf;
+
+    let res;
+    try {
+      res = await fetchWithTimeout(LABOUR_BASE + path, {
+        method: method || 'GET',
+        headers: headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'manual'
+      });
+    } catch (err) {
+      lastError = `请求劳动能力接口失败：${err.message}`;
+      continue;
+    }
+
+    if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
+      cachedCookie = null;
+      lastError = '劳动能力接口未登录（登录态缺失或已过期）';
+      continue;
+    }
+    if (!res.ok) {
+      lastError = `劳动能力接口 HTTP ${res.status}`;
+      continue;
+    }
+
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      return { ok: false, reason: 'parse', message: '劳动能力接口返回非 JSON（可能登录态已失效）' };
+    }
+    if (data && data.success === false) {
+      return { ok: false, reason: 'api', message: data.message || data.msgInfo || '劳动能力接口返回失败' };
+    }
+    return { ok: true, data: data };
+  }
+  return { ok: false, message: lastError };
+}
+
+/**
+ * 按姓名分页查询人员
+ * @param {{nameLike?:string, pageNo?:number, pageSize?:number}} opts
+ */
+async function queryLabours(opts) {
+  const options = opts || {};
+  const pageNo = Math.max(1, parseInt(options.pageNo, 10) || 1);
+  const pageSize = Math.max(1, Math.min(50, parseInt(options.pageSize, 10) || 20));
+  const nameLike = String(options.nameLike == null ? '' : options.nameLike).trim();
+
+  const body = { pageNo: pageNo, pageSize: pageSize };
+  if (nameLike) body.nameLike = nameLike;
+
+  const result = await request('/laborBasic/queryByCondition', 'POST', body);
+  if (!result.ok) return result;
+
+  const payload = result.data && result.data.data ? result.data.data : {};
+  const page = payload.page || {};
+  const list = Array.isArray(payload.data) ? payload.data : [];
+  const items = list.map(it => ({
+    id: it.id == null ? '' : it.id,
+    laborId: it.laborId || '',
+    laborType: it.laborType || '',
+    name: it.name || '',
+    workNo: it.workNo || '',
+    accountUserName: it.accountUserName || '',
+    locationCode: it.locationCode || '',
+    empId: it.empId || '',
+    merchantCode: it.merchantCode || '',
+    workStatus: it.workStatus || '',
+    employmentStatus: it.employmentStatus || '',
+    empType: it.empType || '',
+    salaryType: it.salaryType || '',
+    orgType: it.orgType || '',
+    gmtEntry: it.gmtEntry == null ? '' : it.gmtEntry,
+    photo: it.photo || '',
+    efficiency: it.efficiency || null,
+    capacities: (Array.isArray(it.capacities) ? it.capacities : []).map(c => ({
+      code: c.code || '',
+      name: c.name || '',
+      source: c.source,
+      prodType: c.prodType,
+      groupCode: c.groupCode == null ? null : c.groupCode,
+      allowSubCapacity: c.allowSubCapacity === true,
+      subCapacities: (Array.isArray(c.subCapacities) ? c.subCapacities : []).map(s => ({
+        code: s.code || '',
+        name: s.name || '',
+        extras: s.extras || null,
+        isBackAreaInExtras: s.isBackAreaInExtras,
+        isStrategyAreaInExtras: s.isStrategyAreaInExtras,
+        umsPartitionId: s.umsPartitionId == null ? null : s.umsPartitionId
+      }))
+    }))
+  }));
+
+  return {
+    ok: true,
+    page: {
+      pageNo: page.pageNo || pageNo,
+      pageSize: page.pageSize || pageSize,
+      totalCount: page.totalCount == null ? items.length : page.totalCount,
+      totalPage: page.totalPage || 1
+    },
+    items: items
+  };
+}
+
+/**
+ * 一级能力配置（仅 canConfig=true），10 分钟内复用缓存
+ */
+async function getAllConfigs(force) {
+  if (!force && configsCache.items && Date.now() - configsCache.at < CACHE_TTL_MS) {
+    return { ok: true, items: configsCache.items, cached: true };
+  }
+  const result = await request('/laborCapacity/getAllConfigs', 'GET');
+  if (!result.ok) return result;
+  const list = result.data && Array.isArray(result.data.data) ? result.data.data : [];
+  const items = list.filter(it => it && it.canConfig === true).map(it => ({
+    code: it.code || '',
+    name: it.name || '',
+    source: it.source,
+    prodType: it.prodType,
+    allowSubCap: it.allowSubCap === 1 || it.allowSubCap === true,
+    groupCode: it.groupCode == null ? null : it.groupCode,
+    taskType: it.taskType || '',
+    remark: it.remark || ''
+  }));
+  configsCache = { at: Date.now(), items: items };
+  return { ok: true, items: items, cached: false };
+}
+
+/**
+ * 批量查询子能力（父能力 code 数组），按父 code 缓存 10 分钟
+ * @param {string[]} codes
+ */
+async function getSubCapacities(codes) {
+  const parents = Array.from(new Set((Array.isArray(codes) ? codes : []).map(c => String(c || '').trim()).filter(Boolean)));
+  if (!parents.length) return { ok: true, map: {} };
+
+  const map = {};
+  const missing = [];
+  parents.forEach(code => {
+    const hit = subCapacityCache.get(code);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) map[code] = hit.items;
+    else missing.push(code);
+  });
+  if (!missing.length) return { ok: true, map: map, cached: true };
+
+  const result = await request('/laborCapacity/getSubCapacityByParent', 'POST', missing);
+  if (!result.ok) return result;
+
+  const data = (result.data && result.data.data) || {};
+  missing.forEach(code => {
+    const items = (Array.isArray(data[code]) ? data[code] : []).map(s => ({
+      code: s.code || '',
+      name: s.name || '',
+      extras: s.extras || null,
+      isBackAreaInExtras: s.isBackAreaInExtras,
+      isStrategyAreaInExtras: s.isStrategyAreaInExtras,
+      umsPartitionId: s.umsPartitionId == null ? null : s.umsPartitionId
+    }));
+    map[code] = items;
+    subCapacityCache.set(code, { at: Date.now(), items: items });
+  });
+  return { ok: true, map: map, cached: false };
+}
+
+/**
+ * 保存某人的能力
+ * @param {string} laborId
+ * @param {Array} capacities 已按上游 normalizer 处理好的能力数组
+ */
+async function saveCapacities(laborId, capacities) {
+  const id = String(laborId || '').trim();
+  if (!id) return { ok: false, reason: 'invalid', message: '缺少 laborId' };
+  if (!Array.isArray(capacities)) return { ok: false, reason: 'invalid', message: '能力数据格式错误' };
+  const result = await request('/laborCapacity/saveCapacities/' + encodeURIComponent(id), 'POST', capacities);
+  if (!result.ok) return result;
+  const data = result.data || {};
+  return {
+    ok: true,
+    success: data.success !== false,
+    saved: data.data === true,
+    message: data.message || data.msgInfo || ''
+  };
+}
+
+/**
+ * 按姓名组批量查询人员：逐个姓名串行查询（上游只支持 nameLike），
+ * 命中同名优先，未命中同名时退回模糊结果；按 laborId 去重。
+ * @param {string[]} names
+ */
+async function queryByNames(names) {
+  const list = Array.from(new Set((Array.isArray(names) ? names : [])
+    .map(n => String(n == null ? '' : n).trim())
+    .filter(Boolean)));
+  if (!list.length) return { ok: true, items: [], missing: [], errors: [] };
+  if (list.length > GROUP_QUERY_MAX) {
+    return { ok: false, message: `姓名组最多支持 ${GROUP_QUERY_MAX} 人` };
+  }
+
+  const items = [];
+  const seen = {};
+  const missing = [];
+  const errors = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const name = list[i];
+    let rows = null;
+    const hit = personCache.get(name);
+    if (hit && Date.now() - hit.at < NAME_CACHE_TTL_MS) {
+      rows = hit.items;
+    } else {
+      const result = await queryLabours({ nameLike: name, pageNo: 1, pageSize: 20 });
+      if (!result.ok) {
+        errors.push({ name: name, message: result.message || '查询失败' });
+        continue;
+      }
+      rows = result.items || [];
+      personCache.set(name, { at: Date.now(), items: rows });
+      if (i < list.length - 1) await new Promise(r => setTimeout(r, GROUP_QUERY_DELAY_MS));
+    }
+
+    const exact = rows.filter(p => p.name === name);
+    const picked = exact.length ? exact : rows;
+    if (!picked.length) {
+      missing.push(name);
+      continue;
+    }
+    picked.forEach(p => {
+      if (!p.laborId || seen[p.laborId]) return;
+      seen[p.laborId] = true;
+      items.push(p);
+    });
+  }
+
+  return { ok: true, items: items, missing: missing, errors: errors };
+}
+
+module.exports = { queryLabours, queryByNames, getAllConfigs, getSubCapacities, saveCapacities };

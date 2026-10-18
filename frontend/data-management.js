@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -132,8 +132,13 @@ const dom = {
     diffTableBody: document.getElementById('diffTableBody'),
     featureStockQuery: document.getElementById('featureStockQuery'),
     featureReplenishQuery: document.getElementById('featureReplenishQuery'),
+    featureMoveQuery: document.getElementById('featureMoveQuery'),
+    featureFlowQuery: document.getElementById('featureFlowQuery'),
     featureSaveBtn: document.getElementById('featureSaveBtn'),
-    featureStatus: document.getElementById('featureStatus')
+    featureStatus: document.getElementById('featureStatus'),
+    deviceAuthRefreshBtn: document.getElementById('deviceAuthRefreshBtn'),
+    deviceAuthStatus: document.getElementById('deviceAuthStatus'),
+    deviceAuthBody: document.getElementById('deviceAuthBody')
 };
 
 // ====== 初始化 ======
@@ -367,6 +372,26 @@ function bindEvents() {
     dom.exportExcelBtn.addEventListener('click', exportExcel);
     dom.snapRefreshBtn.addEventListener('click', loadSnapshots);
     if (dom.featureSaveBtn) dom.featureSaveBtn.addEventListener('click', saveFeatureSettings);
+    if (dom.deviceAuthRefreshBtn) dom.deviceAuthRefreshBtn.addEventListener('click', loadDeviceAuthList);
+    if (dom.deviceAuthBody) {
+        dom.deviceAuthBody.addEventListener('click', function(e) {
+            const btn = e.target.closest('button[data-device-action]');
+            if (!btn) return;
+            const code = btn.getAttribute('data-code');
+            const tr = btn.closest('tr');
+            const input = tr ? tr.querySelector('.device-remark-input') : null;
+            const remark = input ? input.value.trim() : '';
+            const action = btn.getAttribute('data-device-action');
+            if (action === 'delete') {
+                if (!confirm('确定删除识别码 ' + code + ' 的授权记录？\n删除后该设备需重新申请授权。')) return;
+                deleteDeviceAuth(code);
+                return;
+            }
+            const current = btn.getAttribute('data-authorized') === '1';
+            const authorized = action === 'authorize' ? true : (action === 'revoke' ? false : current);
+            authorizeDevice(code, remark, authorized, action);
+        });
+    }
     dom.snapDiffCloseBtn.addEventListener('click', function() {
         dom.snapDiffSection.style.display = 'none';
     });
@@ -472,6 +497,7 @@ function enterManagePanel() {
     loadBlacklist();
     loadAnnouncementAdmin();
     loadFeatureSettings();
+    loadDeviceAuthList();
     applyUmsVisibility();
 }
 
@@ -1801,9 +1827,13 @@ function loadFeatureSettings() {
         const flags = data.data || {};
         dom.featureStockQuery.checked = flags.stockQuery !== false;
         dom.featureReplenishQuery.checked = flags.replenishQuery !== false;
+        if (dom.featureMoveQuery) dom.featureMoveQuery.checked = flags.moveQuery !== false;
+        if (dom.featureFlowQuery) dom.featureFlowQuery.checked = flags.flowQuery !== false;
         if (dom.featureStatus) {
             dom.featureStatus.textContent = '当前：库存查询' + (flags.stockQuery !== false ? '开启' : '关闭') +
-                '，补货查询' + (flags.replenishQuery !== false ? '开启' : '关闭');
+                '，补货查询' + (flags.replenishQuery !== false ? '开启' : '关闭') +
+                '，移库查询' + (flags.moveQuery !== false ? '开启' : '关闭') +
+                '，流水查询' + (flags.flowQuery !== false ? '开启' : '关闭');
         }
     }).catch(() => {
         if (dom.featureStatus) dom.featureStatus.textContent = '开关状态加载失败';
@@ -1813,7 +1843,9 @@ function loadFeatureSettings() {
 function saveFeatureSettings() {
     const body = {
         stockQuery: !!(dom.featureStockQuery && dom.featureStockQuery.checked),
-        replenishQuery: !!(dom.featureReplenishQuery && dom.featureReplenishQuery.checked)
+        replenishQuery: !!(dom.featureReplenishQuery && dom.featureReplenishQuery.checked),
+        moveQuery: !!(dom.featureMoveQuery && dom.featureMoveQuery.checked),
+        flowQuery: !!(dom.featureFlowQuery && dom.featureFlowQuery.checked)
     };
     if (dom.featureSaveBtn) dom.featureSaveBtn.disabled = true;
     apiFetch('/features', { method: 'PUT', body, auth: true })
@@ -1828,6 +1860,80 @@ function saveFeatureSettings() {
         })
         .finally(() => {
             if (dom.featureSaveBtn) dom.featureSaveBtn.disabled = false;
+        });
+}
+
+// ====== 授权管理（补货 / 移库 / 流水查询） ======
+function loadDeviceAuthList() {
+    if (!dom.deviceAuthBody) return;
+    dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载中...</td></tr>';
+    apiFetch('/device-auth/list', { auth: true }).then(r => r.json()).then(data => {
+        if (!data.success) throw data;
+        const rows = Array.isArray(data.data) ? data.data : [];
+        if (rows.length === 0) {
+            dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">暂无授权申请（访客点击「点击授权」后会出现在这里）</td></tr>';
+            if (dom.deviceAuthStatus) dom.deviceAuthStatus.textContent = '共 0 台设备';
+            return;
+        }
+        dom.deviceAuthBody.innerHTML = rows.map(r => {
+            const isAuthorized = r.authorized === true;
+            const stateHtml = isAuthorized
+                ? '<span class="device-auth-state ok">已授权</span>'
+                : '<span class="device-auth-state pending">待授权</span>';
+            const toggleBtn = isAuthorized
+                ? '<button class="btn-danger btn-sm" data-device-action="revoke" data-code="' + escapeHtml(r.code) + '" data-authorized="1">取消授权</button>'
+                : '<button class="btn-success btn-sm" data-device-action="authorize" data-code="' + escapeHtml(r.code) + '" data-authorized="0">授权</button>';
+            const remarkBtn = '<button class="btn-primary btn-sm" data-device-action="remark" data-code="' + escapeHtml(r.code) + '" data-authorized="' + (isAuthorized ? '1' : '0') + '">保存备注</button>';
+            const deleteBtn = '<button class="btn-delete btn-sm" data-device-action="delete" data-code="' + escapeHtml(r.code) + '">删除</button>';
+            return '<tr>' +
+                '<td><span class="device-auth-code-text">' + escapeHtml(r.code) + '</span></td>' +
+                '<td>' + stateHtml + '</td>' +
+                '<td><input type="text" class="device-remark-input" value="' + escapeHtml(r.remark || '') + '" placeholder="如：水果部-张三"></td>' +
+                '<td>' + escapeHtml(fmtAnnTime(r.createdAt) || '—') + '<br><span class="hint">' + escapeHtml(r.ip || '') + '</span></td>' +
+                '<td>' + escapeHtml(fmtAnnTime(r.authorizedAt) || '—') + '</td>' +
+                '<td class="device-auth-actions">' + toggleBtn + remarkBtn + deleteBtn + '</td>' +
+                '</tr>';
+        }).join('');
+        const pending = rows.filter(r => r.authorized !== true).length;
+        if (dom.deviceAuthStatus) {
+            dom.deviceAuthStatus.textContent = '共 ' + rows.length + ' 台设备，待授权 ' + pending + ' 台';
+        }
+    }).catch(() => {
+        dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载失败</td></tr>';
+        if (dom.deviceAuthStatus) dom.deviceAuthStatus.textContent = '加载失败';
+    });
+}
+
+function deleteDeviceAuth(code) {
+    apiFetch('/device-auth/' + encodeURIComponent(code), {
+        method: 'DELETE',
+        auth: true
+    })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || '删除失败');
+            showToast('已删除授权记录', 'success');
+            loadDeviceAuthList();
+        })
+        .catch(err => {
+            showToast('删除失败：' + (err.message || '未知错误'), 'error');
+        });
+}
+
+function authorizeDevice(code, remark, authorized, action) {
+    apiFetch('/device-auth/authorize', {
+        method: 'POST',
+        body: { code: code, remark: remark, authorized: authorized },
+        auth: true
+    })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || '操作失败');
+            showToast(action === 'remark' ? '备注已保存' : (authorized ? '已授权' : '已取消授权'), 'success');
+            loadDeviceAuthList();
+        })
+        .catch(err => {
+            showToast('操作失败：' + (err.message || '未知错误'), 'error');
         });
 }
 

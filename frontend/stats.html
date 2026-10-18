@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -323,24 +323,28 @@
             </div>
         </div>
 
-        <!-- 库存 / 补货查询明细 -->
+        <!-- 库存 / 补货 / 移库 / 流水查询明细 -->
         <div class="panel">
             <div class="panel-header">
                 <h3>查询明细</h3>
-                <span class="panel-sub" id="queryRecordsSub">库存 / 补货查询记录</span>
+                <span class="panel-sub" id="queryRecordsSub">库存 / 补货 / 移库 / 流水查询记录</span>
             </div>
             <div class="panel-body">
                 <div class="record-filter" id="queryTypeFilter" style="display:none;">
                     <button type="button" class="filter-chip active" data-type="">全部</button>
                     <button type="button" class="filter-chip" data-type="stock">库存查询</button>
                     <button type="button" class="filter-chip" data-type="replenish">补货查询</button>
+                    <button type="button" class="filter-chip" data-type="move">移库查询</button>
+                    <button type="button" class="filter-chip" data-type="flow">流水查询</button>
                 </div>
                 <div class="data-table-wrap">
-                    <table class="data-table">
+                    <table class="data-table query-records-table">
                         <thead>
                             <tr>
                                 <th>时间</th>
                                 <th>类型</th>
+                                <th>识别码</th>
+                                <th>备注</th>
                                 <th>查询内容</th>
                                 <th>商品名称</th>
                                 <th>部门</th>
@@ -350,7 +354,7 @@
                             </tr>
                         </thead>
                         <tbody id="queryRecordsTable">
-                            <tr><td colspan="8" class="empty-tip">需管理员登录后查看</td></tr>
+                            <tr><td colspan="10" class="empty-tip">需管理员登录后查看</td></tr>
                         </tbody>
                     </table>
                 </div>

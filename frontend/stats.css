@@ -488,6 +488,37 @@ body {
     text-align: right;
     font-variant-numeric: tabular-nums;
 }
+
+/* 查询明细：固定列宽，长文本在列内换行，避免自动布局把短列挤变形 */
+.query-records-table {
+    table-layout: fixed;
+    min-width: 1150px;
+}
+
+.query-records-table th,
+.query-records-table td {
+    padding: 10px;
+    vertical-align: top;
+    word-break: break-word;
+}
+
+.query-records-table th:nth-child(1), .query-records-table td:nth-child(1) { width: 12%; }
+.query-records-table th:nth-child(2), .query-records-table td:nth-child(2) { width: 6%; }
+.query-records-table th:nth-child(3), .query-records-table td:nth-child(3) { width: 6%; }
+.query-records-table th:nth-child(4), .query-records-table td:nth-child(4) { width: 9%; }
+.query-records-table th:nth-child(5), .query-records-table td:nth-child(5) { width: 8%; }
+.query-records-table th:nth-child(6), .query-records-table td:nth-child(6) { width: 13%; }
+.query-records-table th:nth-child(7), .query-records-table td:nth-child(7) { width: 7%; }
+.query-records-table th:nth-child(8), .query-records-table td:nth-child(8) { width: 20%; }
+.query-records-table th:nth-child(9), .query-records-table td:nth-child(9) { width: 10%; }
+.query-records-table th:nth-child(10), .query-records-table td:nth-child(10) { width: 9%; }
+
+/* 时间 / 类型 / 识别码 保持单行 */
+.query-records-table td:nth-child(1),
+.query-records-table td:nth-child(2),
+.query-records-table td:nth-child(3) {
+    white-space: nowrap;
+}
 .empty-tip {
     text-align: center;
     color: #9ca3af;
@@ -507,6 +538,13 @@ body {
     font-size: 13px;
     color: #1f2937;
     font-weight: 500;
+}
+.record-code {
+    font-family: 'Courier New', Consolas, monospace;
+    font-size: 13px;
+    color: #1890ff;
+    font-weight: 600;
+    white-space: nowrap;
 }
 .record-name {
     font-size: 13px;
@@ -542,6 +580,14 @@ body {
 .type-replenish {
     background: #e6fffb;
     color: #08979c;
+}
+.type-move {
+    background: #fff7e6;
+    color: #d46b08;
+}
+.type-flow {
+    background: #f9f0ff;
+    color: #722ed1;
 }
 
 /* 面板头部右侧操作区（入口按钮 + 副标题） */

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -9,6 +9,7 @@ const { logAccess, logAction, logError, readLogs, getLogDates, getLogDateStr, ge
 const { createAuth } = require(path.join(__dirname, 'auth'));
 const { db, getMeta, setMeta } = require(path.join(__dirname, 'db'));
 const ums = require(path.join(__dirname, 'hema-ums'));
+const labour = require(path.join(__dirname, 'hema-labour'));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -22,7 +23,7 @@ const SESSION_TTL = parseInt(process.env.SESSION_TTL) || 7200; // 会话有效�
 const LOGIN_MAX_FAILS = parseInt(process.env.LOGIN_MAX_FAILS) || 5;
 const LOGIN_LOCK_MS = (parseInt(process.env.LOGIN_LOCK_SECONDS) || 300) * 1000;
 
-const { hasAdminPassword, requireAdmin, loginHandler, logoutHandler, sessionHandler, SCRYPT_META } = createAuth(
+const { hasAdminPassword, requireAdmin, loginHandler, logoutHandler, sessionHandler, SCRYPT_META, adminSessions } = createAuth(
   ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, SESSION_TTL
 );
 
@@ -66,7 +67,7 @@ app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', origin);
     res.header('Vary', 'Origin');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Password, X-Admin-Token');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Password, X-Admin-Token, X-Device-Id');
     res.header('Access-Control-Allow-Credentials', 'true');
     res.header('Access-Control-Max-Age', '600');
   }
@@ -104,8 +105,9 @@ const WATCHED_FILES = [
   'weight-barcode.js', 'time-barcode.js',
   'data-management.js', 'data-management.css',
   'stats.js', 'stats.css',
+  'labour.js', 'labour.css',
   'index.html', 'tm.html',
-  'stats.html', 'zcode.html',
+  'stats.html', 'zcode.html', 'labour.html',
   'weight-barcode.html', 'time-barcode.html',
   'data-management.html', 'api-debug.html'
 ];
@@ -576,6 +578,15 @@ function scheduleSaveStats() {
 function getTodayStr() {
   const d = getBeijingTime();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// YYYY-MM-DD 加减天数（移库查询默认按 3 天区间）
+function shiftDateStr(dateStr, days) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(n => isNaN(n))) return getTodayStr();
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  d.setUTCDate(d.getUTCDate() + days);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
 function getHourStr() {
@@ -2207,13 +2218,17 @@ app.post('/api/auth/verify', requireAdmin, (req, res) => {
 // ====== 功能开关（meta 持久化，默认开启） ======
 const FEATURE_META_KEYS = {
   stockQuery: 'feature:stock_query',
-  replenishQuery: 'feature:replenish_query'
+  replenishQuery: 'feature:replenish_query',
+  moveQuery: 'feature:move_query',
+  flowQuery: 'feature:flow_query'
 };
 
 function getFeatureFlags() {
   return {
     stockQuery: getMeta(FEATURE_META_KEYS.stockQuery, '1') !== '0',
-    replenishQuery: getMeta(FEATURE_META_KEYS.replenishQuery, '1') !== '0'
+    replenishQuery: getMeta(FEATURE_META_KEYS.replenishQuery, '1') !== '0',
+    moveQuery: getMeta(FEATURE_META_KEYS.moveQuery, '1') !== '0',
+    flowQuery: getMeta(FEATURE_META_KEYS.flowQuery, '1') !== '0'
   };
 }
 
@@ -2231,9 +2246,111 @@ app.put('/api/features', requireAdmin, (req, res) => {
   if (typeof body.replenishQuery === 'boolean') {
     setMeta(FEATURE_META_KEYS.replenishQuery, body.replenishQuery ? '1' : '0');
   }
+  if (typeof body.moveQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.moveQuery, body.moveQuery ? '1' : '0');
+  }
+  if (typeof body.flowQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.flowQuery, body.flowQuery ? '1' : '0');
+  }
   const flags = getFeatureFlags();
   logAction(req, 'update_features', 'settings', flags);
   res.json({ success: true, data: flags });
+});
+
+// ====== 本机授权（补货 / 移库 / 流水查询） ======
+// 访客点击「点击授权」后申请一个四位识别码，管理员在数据管理页手动授权并填写备注
+const deviceAuthFindByDevice = db.prepare('SELECT * FROM device_auth WHERE device_id = ?');
+const deviceAuthFindByCode = db.prepare('SELECT * FROM device_auth WHERE code = ?');
+const deviceAuthInsert = db.prepare('INSERT INTO device_auth (device_id, code, remark, status, ip, created_at, authorized_at) VALUES (?, ?, \'\', 0, ?, ?, 0)');
+const deviceAuthListStmt = db.prepare('SELECT * FROM device_auth ORDER BY status ASC, created_at DESC');
+const deviceAuthUpdateStmt = db.prepare('UPDATE device_auth SET status = ?, remark = ?, authorized_at = ? WHERE code = ?');
+const deviceAuthDeleteStmt = db.prepare('DELETE FROM device_auth WHERE code = ?');
+
+// 设备标识：前端 localStorage 中的随机 UUID（只允许字母数字、下划线、短横线）
+function normalizeDeviceId(value) {
+  const s = String(value || '').trim();
+  return /^[A-Za-z0-9_-]{8,64}$/.test(s) ? s : '';
+}
+
+function deviceAuthPayload(row) {
+  return row ? { code: row.code, authorized: row.status === 1, remark: row.remark || '' } : { code: '', authorized: false, remark: '' };
+}
+
+// 公开：申请 / 获取本机识别码（同一设备重复调用返回同一个码）
+app.post('/api/device-auth/claim', (req, res) => {
+  const deviceId = normalizeDeviceId(req.body && req.body.deviceId);
+  if (!deviceId) return res.status(400).json({ success: false, message: '设备标识无效' });
+  const existing = deviceAuthFindByDevice.get(deviceId);
+  if (existing) return res.json({ success: true, ...deviceAuthPayload(existing) });
+
+  let code = '';
+  for (let i = 0; i < 50; i++) {
+    const candidate = String(Math.floor(Math.random() * 9000) + 1000);
+    if (!deviceAuthFindByCode.get(candidate)) { code = candidate; break; }
+  }
+  if (!code) return res.status(503).json({ success: false, message: '识别码已用尽，请联系管理员' });
+
+  deviceAuthInsert.run(deviceId, code, getClientIp(req) || '', Date.now());
+  res.json({ success: true, ...deviceAuthPayload(deviceAuthFindByCode.get(code)) });
+});
+
+// 公开：查询本机授权状态（首页轮询）
+app.get('/api/device-auth/status', (req, res) => {
+  const deviceId = normalizeDeviceId(req.query.deviceId);
+  if (!deviceId) return res.status(400).json({ success: false, message: '设备标识无效' });
+  res.json({ success: true, ...deviceAuthPayload(deviceAuthFindByDevice.get(deviceId)) });
+});
+
+// 管理：授权列表
+app.get('/api/device-auth/list', requireAdmin, (req, res) => {
+  const rows = deviceAuthListStmt.all().map(r => ({
+    code: r.code,
+    remark: r.remark || '',
+    authorized: r.status === 1,
+    ip: r.ip || '',
+    createdAt: r.created_at || 0,
+    authorizedAt: r.authorized_at || 0
+  }));
+  res.json({ success: true, data: rows });
+});
+
+// 管理：授权 / 取消授权 / 保存备注
+app.post('/api/device-auth/authorize', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const code = String(body.code || '').trim();
+  if (!/^\d{4}$/.test(code)) return res.status(400).json({ success: false, message: '识别码应为四位数字' });
+  const row = deviceAuthFindByCode.get(code);
+  if (!row) return res.status(404).json({ success: false, message: '识别码不存在，请让用户先点击「点击授权」' });
+
+  const authorized = body.authorized !== false;
+  const remark = String(body.remark == null ? row.remark : body.remark).trim().slice(0, 200);
+  const authorizedAt = authorized ? (row.status === 1 && row.authorized_at ? row.authorized_at : Date.now()) : 0;
+  deviceAuthUpdateStmt.run(authorized ? 1 : 0, remark, authorizedAt, code);
+  logAction(req, authorized ? 'device_authorize' : 'device_revoke', 'device_auth', { code, remark });
+
+  const updated = deviceAuthFindByCode.get(code);
+  res.json({
+    success: true,
+    data: {
+      code: updated.code,
+      remark: updated.remark,
+      authorized: updated.status === 1,
+      createdAt: updated.created_at,
+      authorizedAt: updated.authorized_at
+    }
+  });
+});
+
+// 管理：删除授权记录（删除后该设备需重新申请识别码）
+app.delete('/api/device-auth/:code', requireAdmin, (req, res) => {
+  const code = String(req.params.code || '').trim();
+  if (!/^\d{4}$/.test(code)) return res.status(400).json({ success: false, message: '识别码应为四位数字' });
+  const row = deviceAuthFindByCode.get(code);
+  if (!row) return res.status(404).json({ success: false, message: '识别码不存在' });
+
+  deviceAuthDeleteStmt.run(code);
+  logAction(req, 'device_delete', 'device_auth', { code, deviceId: row.device_id, remark: row.remark || '' });
+  res.json({ success: true });
 });
 
 // ====== 公告（多公告系统） ======
@@ -2644,10 +2761,10 @@ function recordUmsLog(req, entry) {
   }
 }
 
-// ====== 库存 / 补货查询明细（query_logs 表，最多保留 5000 条） ======
+// ====== 库存 / 补货 / 移库 / 流水查询明细（query_logs 表，最多保留 5000 条） ======
 const MAX_QUERY_LOGS = 5000;
 const dbInsQueryLog = db.prepare(
-  'INSERT INTO query_logs (time, type, input, sku_code, sku_name, dept_name, detail, result, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  'INSERT INTO query_logs (time, type, input, sku_code, sku_name, dept_name, detail, result, ip, device_code, device_remark) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 const dbPruneQueryLog = db.prepare(
   'DELETE FROM query_logs WHERE id <= (SELECT MAX(id) FROM query_logs) - ?'
@@ -2655,11 +2772,12 @@ const dbPruneQueryLog = db.prepare(
 const dbDelQueryLogsByType = db.prepare('DELETE FROM query_logs WHERE type = ?');
 const dbDelAllQueryLogs = db.prepare('DELETE FROM query_logs');
 const dbSelQueryLogs = db.prepare(
-  `SELECT time, type, input, sku_code, sku_name, dept_name, detail, result, ip FROM query_logs
+  `SELECT time, type, input, sku_code, sku_name, dept_name, detail, result, ip, device_code, device_remark FROM query_logs
    WHERE (@type = '' OR type = @type)
      AND (@kw = '' OR input LIKE @kw ESCAPE '\\' OR sku_code LIKE @kw ESCAPE '\\'
        OR sku_name LIKE @kw ESCAPE '\\' OR dept_name LIKE @kw ESCAPE '\\'
-       OR detail LIKE @kw ESCAPE '\\' OR result LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\')
+       OR detail LIKE @kw ESCAPE '\\' OR result LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\'
+       OR device_code LIKE @kw ESCAPE '\\' OR device_remark LIKE @kw ESCAPE '\\')
    ORDER BY id DESC LIMIT @limit OFFSET @offset`
 );
 const dbCntQueryLogs = db.prepare(
@@ -2667,12 +2785,22 @@ const dbCntQueryLogs = db.prepare(
    WHERE (@type = '' OR type = @type)
      AND (@kw = '' OR input LIKE @kw ESCAPE '\\' OR sku_code LIKE @kw ESCAPE '\\'
        OR sku_name LIKE @kw ESCAPE '\\' OR dept_name LIKE @kw ESCAPE '\\'
-       OR detail LIKE @kw ESCAPE '\\' OR result LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\')`
+       OR detail LIKE @kw ESCAPE '\\' OR result LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\'
+       OR device_code LIKE @kw ESCAPE '\\' OR device_remark LIKE @kw ESCAPE '\\')`
 );
+
+// 从请求头 X-Device-Id 解析本机授权识别码与备注（未授权设备返回空）
+function deviceAuthMeta(req) {
+  const deviceId = normalizeDeviceId((req.get && req.get('X-Device-Id')) || req.query.deviceId);
+  if (!deviceId) return { code: '', remark: '' };
+  const row = deviceAuthFindByDevice.get(deviceId);
+  return row ? { code: row.code || '', remark: row.remark || '' } : { code: '', remark: '' };
+}
 
 let queryLogInsertCount = 0;
 function recordQueryLog(req, entry) {
   try {
+    const dev = deviceAuthMeta(req);
     dbInsQueryLog.run(
       new Date().toISOString(),
       String(entry.type || 'stock'),
@@ -2682,7 +2810,9 @@ function recordQueryLog(req, entry) {
       String(entry.deptName || ''),
       String(entry.detail || ''),
       String(entry.result || ''),
-      getClientIp(req)
+      getClientIp(req),
+      dev.code,
+      dev.remark
     );
     queryLogInsertCount++;
     if (queryLogInsertCount % 50 === 0) dbPruneQueryLog.run(MAX_QUERY_LOGS);
@@ -2695,10 +2825,10 @@ function escapeLikeKeyword(keyword) {
   return '%' + String(keyword).replace(/[\\%_]/g, c => '\\' + c) + '%';
 }
 
-// 查询明细（鉴权，?type=stock|replenish&page=&pageSize=&keyword=）
+// 查询明细（鉴权，?type=stock|replenish|move|flow&page=&pageSize=&keyword=）
 app.get('/api/stats/query-records', requireAdmin, (req, res) => {
   const typeRaw = String(req.query.type || '').trim();
-  const type = (typeRaw === 'stock' || typeRaw === 'replenish') ? typeRaw : '';
+  const type = ['stock', 'replenish', 'move', 'flow'].includes(typeRaw) ? typeRaw : '';
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
   const keyword = String(req.query.keyword || '').trim();
@@ -2961,6 +3091,522 @@ app.get('/api/products/ums-replenish', async (req, res) => {
   });
 });
 
+// 移库查询（公开，只读）：同部门移库记录，按操作日期 + 商品编码查询
+// 参数：input=商品编码/条码，from/to=YYYY-MM-DD（默认今天），fromLoc/toLoc=移出/移入库位（可选），pageNo/pageSize=分页
+app.get('/api/products/ums-move-records', async (req, res) => {
+  const input = String(req.query.input || '').trim();
+  if (!input) {
+    return res.status(400).json({ success: false, message: '请输入商品条码或编码' });
+  }
+  if (!getFeatureFlags().moveQuery) {
+    return res.status(403).json({ success: false, message: '移库查询功能已关闭' });
+  }
+  if (umsRateLimited(req, res, 'move')) return;
+
+  // 移库接口只接受商品编码（不支持条码）：本地命中时优先用库里的编码，否则原样传入
+  const local = productsStore.query(input);
+  const skuCode = (local && local.product && local.product.code) || input;
+
+  const normDate = (v) => {
+    const s = String(v || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+  };
+  const today = getTodayStr();
+  const to = normDate(req.query.to) || today;
+  // 默认按 3 天为单位：只传 to 时 from = to - 2；都不传则最近 3 天（含今天）
+  const from = normDate(req.query.from) || shiftDateStr(to, -2);
+  if (from > to) {
+    return res.status(400).json({ success: false, message: '开始日期不能晚于结束日期' });
+  }
+
+  const pageNo = Math.max(1, parseInt(req.query.pageNo, 10) || 1);
+  const pageSize = Math.max(1, Math.min(100, parseInt(req.query.pageSize, 10) || 50));
+
+  // 移出 / 移入库位（可选，上游原生筛选参数）
+  const fromLoc = String(req.query.fromLoc || '').trim();
+  const toLoc = String(req.query.toLoc || '').trim();
+
+  const logBase = {
+    type: 'move',
+    input: input,
+    skuCode: skuCode,
+    skuName: (local && local.product && local.product.name) || '',
+    deptName: (local && local.product && local.product.deptName) || '',
+    detail: [
+      from + ' ~ ' + to,
+      fromLoc ? '移出 ' + fromLoc : '',
+      toLoc ? '移入 ' + toLoc : ''
+    ].filter(Boolean).join(' · ')
+  };
+
+  const result = await ums.queryMoveRecords({ skuCode: skuCode, from: from, to: to, fromLoc: fromLoc, toLoc: toLoc, pageNo: pageNo, pageSize: pageSize });
+  if (!result.ok) {
+    recordQueryLog(req, Object.assign({}, logBase, { result: '失败：' + (result.message || '查询失败') }));
+    return res.json({ success: true, found: false, message: result.message });
+  }
+
+  // 仅回传页面需要的字段
+  const items = result.items.map(it => ({
+    recordCode: it.recordCode || '',
+    deptName: it.deptName || '',
+    barCode: it.barCode || '',
+    skuCode: it.skuCode || '',
+    skuName: it.skuName || '',
+    inventoryUnit: it.inventoryUnit || '',
+    fromStorageLocationCode: it.fromStorageLocationCode || '',
+    toStorageLocationCode: it.toStorageLocationCode || '',
+    toStorageLocationType: it.toStorageLocationType == null ? '' : it.toStorageLocationType,
+    quantity: it.quantity == null ? '' : it.quantity,
+    operatorName: it.operatorName || '',
+    operateTime: it.operateTime || '',
+    moveInFunctionArea: it.moveInFunctionArea || '',
+    removeFunctionArea: it.removeFunctionArea || ''
+  }));
+  if (items.length === 0) {
+    recordQueryLog(req, Object.assign({}, logBase, { result: '无记录' }));
+    return res.json({ success: true, found: false, message: '该商品在所选日期内暂无移库记录' });
+  }
+  // 本地库缺失时用首条结果的商品信息补全明细
+  if (!logBase.skuName && items[0].skuName) logBase.skuName = items[0].skuName;
+  if (!logBase.deptName && items[0].deptName) logBase.deptName = items[0].deptName;
+  recordQueryLog(req, Object.assign({}, logBase, { result: '共 ' + items.length + ' 条' }));
+  res.json({
+    success: true,
+    found: true,
+    skuCode: skuCode,
+    from: from,
+    to: to,
+    fromLoc: fromLoc,
+    toLoc: toLoc,
+    total: items.length,
+    hasMore: items.length === pageSize,
+    pageNo: pageNo,
+    pageSize: pageSize,
+    items: items
+  });
+});
+
+// 流水查询（公开，只读）：库存流水（出入库明细），按操作日期 + 商品编码 + 可选库位查询
+// 参数：input=商品编码/条码，from/to=YYYY-MM-DD（默认今天），cabinet=库位（空=全部），pageNo/pageSize=分页
+app.get('/api/products/ums-flow-records', async (req, res) => {
+  const input = String(req.query.input || '').trim();
+  if (!input) {
+    return res.status(400).json({ success: false, message: '请输入商品条码或编码' });
+  }
+  if (!getFeatureFlags().flowQuery) {
+    return res.status(403).json({ success: false, message: '流水查询功能已关闭' });
+  }
+  if (umsRateLimited(req, res, 'flow')) return;
+
+  // 流水接口只接受商品编码：本地命中时优先用库里的编码，否则原样传入
+  const local = productsStore.query(input);
+  const skuCode = (local && local.product && local.product.code) || input;
+  const deptName = (local && local.product && local.product.deptName) || '';
+
+  const normDate = (v) => {
+    const s = String(v || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+  };
+  const today = getTodayStr();
+  const from = normDate(req.query.from) || today;
+  const to = normDate(req.query.to) || today;
+  if (from > to) {
+    return res.status(400).json({ success: false, message: '开始日期不能晚于结束日期' });
+  }
+
+  const cabinet = String(req.query.cabinet || '').trim();
+  // 业务活动类型（0=全部）、操作单类型（数字码）、需求单类型（字符串码）
+  const actionType = String(req.query.actionType || '').trim();
+  const orderType = String(req.query.orderType || '').trim();
+  const planOrderType = String(req.query.planOrderType || '').trim();
+  const pageNo = Math.max(1, parseInt(req.query.pageNo, 10) || 1);
+  const pageSize = Math.max(1, Math.min(100, parseInt(req.query.pageSize, 10) || 50));
+
+  const logBase = {
+    type: 'flow',
+    input: input,
+    skuCode: skuCode,
+    skuName: (local && local.product && local.product.name) || '',
+    deptName: deptName,
+    detail: [
+      from + ' ~ ' + to,
+      cabinet ? '库位 ' + cabinet : '全部库位',
+      actionType && actionType !== '0' ? '业务 ' + actionType : '',
+      orderType ? '操作单 ' + orderType : '',
+      planOrderType ? '需求单 ' + planOrderType : ''
+    ].filter(Boolean).join(' · ')
+  };
+
+  const result = await ums.queryFlowRecords({
+    skuCode: skuCode,
+    from: from,
+    to: to,
+    cabinetCode: cabinet,
+    actionType: actionType,
+    orderType: orderType,
+    planOrderType: planOrderType,
+    deptName: deptName,
+    pageNo: pageNo,
+    pageSize: pageSize
+  });
+  if (!result.ok) {
+    recordQueryLog(req, Object.assign({}, logBase, { result: '失败：' + (result.message || '查询失败') }));
+    return res.json({ success: true, found: false, message: result.message });
+  }
+
+  // 仅回传页面需要的字段
+  const items = result.items.map(it => ({
+    inventoryId: it.inventoryId == null ? '' : it.inventoryId,
+    batchId: it.batchId == null ? '' : it.batchId,
+    deptName: it.deptName || '',
+    itemName: it.itemName || '',
+    itemCode: it.itemCode || '',
+    status: it.status || '',
+    changeQuantity: it.changeQuantity == null ? '' : it.changeQuantity,
+    finalTotalQuantity: it.finalTotalQuantity == null ? '' : it.finalTotalQuantity,
+    inventoryUnit: it.inventoryUnit || '',
+    produceDate: it.produceDate || '',
+    invalidDate: it.invalidDate || '',
+    gmtCreate: it.gmtCreate || '',
+    cabinetCode: it.cabinetCode || '',
+    actionName: it.actionName || '',
+    orderType: it.orderType || '',
+    planOrderType: it.planOrderType || '',
+    auditSourceOrderType: it.auditSourceOrderType || '',
+    auditSourceOrderNo: it.auditSourceOrderNo || '',
+    planOrderCode: it.planOrderCode || '',
+    orderMainCode: it.orderMainCode || '',
+    transactionType: it.transactionType || ''
+  }));
+  const total = Number(result.total) || items.length;
+  if (items.length === 0) {
+    recordQueryLog(req, Object.assign({}, logBase, { result: '无记录' }));
+    return res.json({ success: true, found: false, message: '该商品在所选日期/库位内暂无流水记录' });
+  }
+  // 本地库缺失时用首条结果的商品信息补全明细
+  if (!logBase.skuName && items[0].itemName) logBase.skuName = items[0].itemName;
+  if (!logBase.deptName && items[0].deptName) logBase.deptName = items[0].deptName;
+  recordQueryLog(req, Object.assign({}, logBase, { result: '共 ' + total + ' 条' }));
+  res.json({
+    success: true,
+    found: true,
+    skuCode: skuCode,
+    deptName: deptName,
+    from: from,
+    to: to,
+    cabinet: cabinet,
+    actionType: actionType,
+    orderType: orderType,
+    planOrderType: planOrderType,
+    total: total,
+    pageNo: pageNo,
+    pageSize: pageSize,
+    hasMore: pageNo * pageSize < total,
+    items: items
+  });
+});
+
+// ====== 劳动能力访问控制：管理员会话或已授权设备 ======
+function requireLabourAccess(req, res, next) {
+  const token = req.header('X-Admin-Token') || '';
+  if (token) {
+    const sess = adminSessions.get(token);
+    if (sess && sess.expiresAt >= Date.now()) {
+      sess.expiresAt = Date.now() + SESSION_TTL * 1000;
+      return next();
+    }
+  }
+  const deviceId = normalizeDeviceId(req.get('X-Device-Id') || req.query.deviceId);
+  if (!deviceId) {
+    return res.status(401).json({
+      success: false,
+      code: 'device-required',
+      message: '请先获取本机识别码，并联系管理员完成授权'
+    });
+  }
+  const row = deviceAuthFindByDevice.get(deviceId);
+  if (!row || row.status !== 1) {
+    return res.status(403).json({
+      success: false,
+      code: 'device-unauthorized',
+      message: '本机尚未授权，请联系管理员在「数据管理 → 授权管理」中授权'
+    });
+  }
+  req.deviceAuth = row;
+  next();
+}
+
+// ====== 劳动能力分组（姓名组 / 能力组 / 快速切换规则） ======
+const LABOUR_GROUP_TYPES = ['name', 'cap', 'switch'];
+const LABOUR_GROUP_DEFAULTS = {
+  cap: [
+    { name: '拣货组', data: { codes: ['pick_back', 'pick_front', 'pick_and_pack', 'pick_and_sort_and_pack', 'package_pick_and_sow', 'stock_up_pick'] } },
+    { name: '补货组', data: { codes: ['replenish_back_to_front', 'replenish_back_to_back', 'replenish_front_to_back', 'fifo_front_to_back', 'fifo_back_to_back'] } },
+    { name: '上架收货组', data: { codes: ['putaway_task_count', 'receive_task_count', 'onshelf', 'take_delivery'] } },
+    { name: '盘点巡检组', data: { codes: ['loop_inventory_event', 'cycle_count', 'expiry_inspection', 'urgent_expiry_inspection', 'validity_inspct_event', 'cycle_expiry_counting', 'inventory_spot_check', 'high_risk_count'] } },
+    { name: '品质处置组', data: { codes: ['destroy', 'off_shelf', 'adjust', 'nissin_expiry', 'transfer_expiry', 'discount_expiry'] } },
+    { name: '移库组', data: { codes: ['shift_inventory', 'mt_move_location_event', 'gold_cabinet_move'] } }
+  ],
+  switch: [
+    { name: '后场模式', data: { off: ['pick_front'], on: ['pick_back', 'pick_and_pack'] } },
+    { name: '前场模式', data: { off: ['pick_back', 'pick_and_pack'], on: ['pick_front'] } }
+  ]
+};
+
+const labourGroupListStmt = db.prepare('SELECT id, type, name, data, sort, created_at, updated_at FROM labour_groups ORDER BY type, sort, id');
+const labourGroupFindStmt = db.prepare('SELECT * FROM labour_groups WHERE id = ?');
+const labourGroupNameTakenStmt = db.prepare('SELECT id FROM labour_groups WHERE type = ? AND name = ? AND id != ?');
+const labourGroupInsertStmt = db.prepare('INSERT INTO labour_groups (type, name, data, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+const labourGroupUpdateStmt = db.prepare('UPDATE labour_groups SET name = ?, data = ?, updated_at = ? WHERE id = ?');
+const labourGroupDeleteStmt = db.prepare('DELETE FROM labour_groups WHERE id = ?');
+const labourGroupMaxSortStmt = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM labour_groups WHERE type = ?');
+
+function normalizeLabourGroupData(type, data) {
+  const src = data && typeof data === 'object' ? data : {};
+  const unique = arr => Array.from(new Set((Array.isArray(arr) ? arr : [])
+    .map(v => String(v == null ? '' : v).trim())
+    .filter(Boolean)));
+  const normalizeSubs = (subs, parents) => {
+    const out = {};
+    if (!subs || typeof subs !== 'object' || Array.isArray(subs)) return out;
+    parents.forEach(parent => {
+      const arr = unique(subs[parent]);
+      if (arr.length) out[parent] = arr;
+    });
+    return out;
+  };
+  if (type === 'name') {
+    return {
+      names: unique(src.names).slice(0, 30),
+      members: (Array.isArray(src.members) ? src.members : []).map(m => ({
+        name: String((m && m.name) || '').trim(),
+        workNo: String((m && m.workNo) || '').trim(),
+        laborId: String((m && m.laborId) || '').trim()
+      })).filter(m => m.name).slice(0, 60)
+    };
+  }
+  if (type === 'cap') {
+    const codes = unique(src.codes);
+    return { codes: codes, subs: normalizeSubs(src.subs, codes) };
+  }
+  const on = unique(src.on);
+  const off = unique(src.off);
+  return {
+    on: on,
+    off: off,
+    onSubs: normalizeSubs(src.onSubs, on),
+    offSubs: normalizeSubs(src.offSubs, off)
+  };
+}
+
+function parseLabourGroup(row) {
+  let data = {};
+  try { data = JSON.parse(row.data || '{}'); } catch (e) { data = {}; }
+  return {
+    id: row.id,
+    type: row.type,
+    name: row.name,
+    data: data,
+    sort: row.sort,
+    updatedAt: row.updated_at
+  };
+}
+
+function ensureLabourGroupDefaults() {
+  // 仅在整张表为空时初始化，避免用户删空某一类分组后被重新生成
+  if (labourGroupListStmt.all().length > 0) return;
+  Object.keys(LABOUR_GROUP_DEFAULTS).forEach(type => {
+    const now = Date.now();
+    LABOUR_GROUP_DEFAULTS[type].forEach((item, idx) => {
+      labourGroupInsertStmt.run(type, item.name, JSON.stringify(item.data), idx + 1, now, now);
+    });
+    console.log(`[labour] 已初始化默认${type === 'cap' ? '能力组' : '快速切换规则'} ${LABOUR_GROUP_DEFAULTS[type].length} 条`);
+  });
+}
+ensureLabourGroupDefaults();
+
+function validateLabourGroup(type, name, data) {
+  if (!LABOUR_GROUP_TYPES.includes(type)) return '分组类型不正确';
+  if (!name) return '请输入分组名称';
+  if (name.length > 40) return '分组名称最长 40 个字符';
+  if (type === 'name' && !data.names.length) return '请至少填写一个姓名';
+  if (type === 'cap' && !data.codes.length) return '请至少选择一个能力';
+  if (type === 'switch' && !data.on.length && !data.off.length) return '请至少选择一个能力';
+  return '';
+}
+
+// 分组列表
+app.get('/api/labour/groups', requireLabourAccess, (req, res) => {
+  ensureLabourGroupDefaults();
+  res.json({ success: true, items: labourGroupListStmt.all().map(parseLabourGroup) });
+});
+
+// 新增分组
+app.post('/api/labour/groups', requireLabourAccess, (req, res) => {
+  const body = req.body || {};
+  const type = String(body.type || '').trim();
+  const name = String(body.name || '').trim();
+  const data = normalizeLabourGroupData(type, body.data);
+  const error = validateLabourGroup(type, name, data);
+  if (error) return res.status(400).json({ success: false, message: error });
+  if (labourGroupNameTakenStmt.get(type, name, -1)) {
+    return res.status(409).json({ success: false, message: '已存在同名分组' });
+  }
+  const now = Date.now();
+  const sort = labourGroupMaxSortStmt.get(type).m + 1;
+  const info = labourGroupInsertStmt.run(type, name, JSON.stringify(data), sort, now, now);
+  res.json({ success: true, item: parseLabourGroup(labourGroupFindStmt.get(info.lastInsertRowid)) });
+});
+
+// 修改分组
+app.put('/api/labour/groups/:id', requireLabourAccess, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const row = Number.isFinite(id) ? labourGroupFindStmt.get(id) : null;
+  if (!row) return res.status(404).json({ success: false, message: '分组不存在' });
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const data = normalizeLabourGroupData(row.type, body.data);
+  const error = validateLabourGroup(row.type, name, data);
+  if (error) return res.status(400).json({ success: false, message: error });
+  if (labourGroupNameTakenStmt.get(row.type, name, id)) {
+    return res.status(409).json({ success: false, message: '已存在同名分组' });
+  }
+  labourGroupUpdateStmt.run(name, JSON.stringify(data), Date.now(), id);
+  res.json({ success: true, item: parseLabourGroup(labourGroupFindStmt.get(id)) });
+});
+
+// 删除分组
+app.delete('/api/labour/groups/:id', requireLabourAccess, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const row = Number.isFinite(id) ? labourGroupFindStmt.get(id) : null;
+  if (!row) return res.status(404).json({ success: false, message: '分组不存在' });
+  labourGroupDeleteStmt.run(id);
+  res.json({ success: true });
+});
+
+// ====== 劳动能力查询 / 修改（atp-middleware，需本机授权或管理员会话） ======
+// 查询人员及能力：GET /api/labour/query?name=&pageNo=&pageSize=
+app.get('/api/labour/query', requireLabourAccess, async (req, res) => {
+  const name = String(req.query.name || '').trim();
+  if (!name) return res.status(400).json({ success: false, message: '请输入姓名' });
+  if (umsRateLimited(req, res, 'labour-query')) return;
+
+  const result = await labour.queryLabours({
+    nameLike: name,
+    pageNo: req.query.pageNo,
+    pageSize: req.query.pageSize
+  });
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询失败' });
+  res.json({ success: true, page: result.page, items: result.items });
+});
+
+// 姓名组批量查询：POST /api/labour/group-query {names:[...]}
+app.post('/api/labour/group-query', requireLabourAccess, async (req, res) => {
+  const names = (req.body && Array.isArray(req.body.names)) ? req.body.names : [];
+  if (!names.length) return res.status(400).json({ success: false, message: '缺少姓名' });
+  if (umsRateLimited(req, res, 'labour-group')) return;
+
+  const result = await labour.queryByNames(names);
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询失败' });
+  res.json({ success: true, items: result.items, missing: result.missing, errors: result.errors });
+});
+
+// 一级能力配置（仅 canConfig=true，服务端缓存 10 分钟）
+app.get('/api/labour/configs', requireLabourAccess, async (req, res) => {
+  if (umsRateLimited(req, res, 'labour-config')) return;
+  const result = await labour.getAllConfigs(req.query.refresh === '1');
+  if (!result.ok) return res.json({ success: false, message: result.message || '获取能力配置失败' });
+  res.json({ success: true, items: result.items, cached: !!result.cached });
+});
+
+// 批量查询子能力：POST /api/labour/sub-capacities {codes:[...]}
+app.post('/api/labour/sub-capacities', requireLabourAccess, async (req, res) => {
+  const codes = (req.body && Array.isArray(req.body.codes)) ? req.body.codes : [];
+  if (!codes.length) return res.status(400).json({ success: false, message: '缺少父能力编码' });
+  if (umsRateLimited(req, res, 'labour-sub')) return;
+
+  const result = await labour.getSubCapacities(codes);
+  if (!result.ok) return res.json({ success: false, message: result.message || '获取子能力失败' });
+  res.json({ success: true, map: result.map });
+});
+
+// 按上游 saveCapacities 的字段格式整理（label/value → name/code 由前端完成）
+function normalizeCapacityList(list) {
+  return (Array.isArray(list) ? list : []).map(c => {
+    const code = String(c && c.code || '').trim();
+    if (!code) return null;
+    return {
+      name: String(c.name || code),
+      code: code,
+      source: c.source == null ? null : c.source,
+      prodType: c.prodType == null ? null : c.prodType,
+      allowSubCap: c.allowSubCap ? 1 : 0,
+      groupCode: c.groupCode == null ? null : c.groupCode,
+      taskType: String(c.taskType || code),
+      remark: String(c.remark || c.name || ''),
+      subCapacities: (Array.isArray(c.subCapacities) ? c.subCapacities : []).map(s => ({
+        name: String(s.name || s.code || ''),
+        code: String(s.code || ''),
+        extras: s.extras || null,
+        isBackAreaInExtras: s.isBackAreaInExtras,
+        isStrategyAreaInExtras: s.isStrategyAreaInExtras,
+        umsPartitionId: s.umsPartitionId == null ? null : s.umsPartitionId,
+        disabled: false
+      })).filter(s => s.code)
+    };
+  }).filter(Boolean);
+}
+
+// 保存某人能力：POST /api/labour/capacity/:laborId {capacities:[...]}
+app.post('/api/labour/capacity/:laborId', requireLabourAccess, async (req, res) => {
+  const laborId = String(req.params.laborId || '').trim();
+  const list = req.body && Array.isArray(req.body.capacities) ? req.body.capacities : null;
+  if (!laborId) return res.status(400).json({ success: false, message: '缺少 laborId' });
+  if (!list) return res.status(400).json({ success: false, message: '能力数据格式错误' });
+  if (umsRateLimited(req, res, 'labour-save')) return;
+
+  const capacities = normalizeCapacityList(list);
+  const result = await labour.saveCapacities(laborId, capacities);
+  if (!result.ok || !result.saved) {
+    return res.json({ success: false, message: result.message || '保存能力失败' });
+  }
+  logAction(req, 'save_labour_capacities', 'labour', { laborId: laborId, count: capacities.length });
+  res.json({ success: true, count: capacities.length });
+});
+
+// 批量保存（姓名组快速切换）：POST /api/labour/capacity-batch {items:[{laborId,capacities}]}
+app.post('/api/labour/capacity-batch', requireLabourAccess, async (req, res) => {
+  const items = (req.body && Array.isArray(req.body.items)) ? req.body.items : [];
+  if (!items.length) return res.status(400).json({ success: false, message: '缺少要保存的人员' });
+  if (items.length > 30) return res.status(400).json({ success: false, message: '一次最多保存 30 人' });
+
+  const results = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] || {};
+    const laborId = String(item.laborId || '').trim();
+    const capacities = normalizeCapacityList(item.capacities);
+    if (!laborId) {
+      results.push({ laborId: '', success: false, message: '缺少 laborId' });
+      continue;
+    }
+    const result = await labour.saveCapacities(laborId, capacities);
+    results.push({
+      laborId: laborId,
+      success: !!(result.ok && result.saved),
+      count: capacities.length,
+      message: result.message || ''
+    });
+    if (i < items.length - 1) {
+      // 每人之间随机等待 800–1600ms，模拟人工操作节奏，降低上游限流风险
+      const delay = 800 + Math.floor(Math.random() * 801);
+      await new Promise(r => setTimeout(r, delay));
+    }
+  }
+  const okCount = results.filter(r => r.success).length;
+  logAction(req, 'save_labour_capacities_batch', 'labour', { count: results.length, ok: okCount });
+  res.json({ success: true, ok: okCount, total: results.length, results: results });
+});
+
 // UMS 补录记录（鉴权）：分页 + 关键词搜索
 app.get('/api/products/ums-records', requireAdmin, (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -3068,8 +3714,14 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  鉴权头: X-Admin-Token（推荐）或 X-Admin-Password（兼容）`);
   console.log('');
   console.log('【功能开关】');
-  console.log(`  GET     /api/features         - 获取功能开关（公开，{stockQuery,replenishQuery}）`);
-  console.log(`  PUT     /api/features         - 设置功能开关 {stockQuery,replenishQuery}（鉴权）`);
+  console.log(`  GET     /api/features         - 获取功能开关（公开，{stockQuery,replenishQuery,moveQuery,flowQuery}）`);
+  console.log(`  PUT     /api/features         - 设置功能开关 {stockQuery,replenishQuery,moveQuery,flowQuery}（鉴权）`);
+  console.log('');
+  console.log('【本机授权（补货 / 移库 / 流水查询）】');
+  console.log(`  POST    /api/device-auth/claim    - 申请/获取本机四位识别码（公开，{deviceId}）`);
+  console.log(`  GET     /api/device-auth/status   - 查询本机授权状态（公开，?deviceId=）`);
+  console.log(`  GET     /api/device-auth/list     - 授权列表（鉴权）`);
+  console.log(`  POST    /api/device-auth/authorize - 授权/取消授权/保存备注（鉴权，{code,remark,authorized}）`);
   console.log('');
   console.log('【统计接口】');
   console.log(`  GET     /api/stats            - 获取全部统计数据`);
@@ -3077,7 +3729,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST    /api/stats/visitor    - 访客上报（设备指纹）`);
   console.log(`  POST    /api/stats/barcode    - 条码生成上报`);
   console.log(`  GET     /api/stats/barcode-records - 条码生成记录（鉴权，分页，?type=standard|weight|time|zcode 可按类型筛选）`);
-  console.log(`  GET     /api/stats/query-records - 库存/补货查询明细（鉴权，分页，?type=stock|replenish&keyword=）`);
+  console.log(`  GET     /api/stats/query-records - 库存/补货/移库/流水查询明细（鉴权，分页，?type=stock|replenish|move|flow&keyword=）`);
   console.log(`  POST    /api/stats/reset      - 重置统计数据（鉴权）`);
   console.log('');
   console.log('【日志接口】');
@@ -3100,6 +3752,18 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  GET    /api/products/ums-search   - 盒马 UMS 文本检索，返回候选列表（公开，?keyword=&limit=）`);
   console.log(`  GET    /api/products/ums-stock    - 盒马 UMS 库存查询（公开，?input=）`);
   console.log(`  GET    /api/products/ums-replenish - 盒马补货查询（公开，?input=&from=&to=&status=）`);
+  console.log(`  GET    /api/products/ums-move-records - 盒马移库查询（公开，?input=&from=&to=&fromLoc=&toLoc=&pageNo=&pageSize=）`);
+  console.log(`  GET    /api/products/ums-flow-records - 盒马流水查询（公开，?input=&from=&to=&cabinet=&actionType=&orderType=&planOrderType=&pageNo=&pageSize=）`);
+  console.log(`  GET    /api/labour/query         - 劳动能力查询（需本机授权，?name=&pageNo=&pageSize=）`);
+  console.log(`  GET    /api/labour/groups        - 分组列表（需本机授权，姓名组/能力组/快速切换）`);
+  console.log(`  POST   /api/labour/groups        - 新增分组（需本机授权，{type,name,data}）`);
+  console.log(`  PUT    /api/labour/groups/:id    - 修改分组（需本机授权，{name,data}）`);
+  console.log(`  DELETE /api/labour/groups/:id    - 删除分组（需本机授权）`);
+  console.log(`  POST   /api/labour/group-query   - 姓名组批量查询（需本机授权，{names[]}，最多 30 人）`);
+  console.log(`  GET    /api/labour/configs       - 一级能力配置（需本机授权，服务端缓存 10 分钟）`);
+  console.log(`  POST   /api/labour/sub-capacities - 批量查询子能力（需本机授权，{codes[]}）`);
+  console.log(`  POST   /api/labour/capacity/:laborId - 保存劳动能力（需本机授权，{capacities[]}）`);
+  console.log(`  POST   /api/labour/capacity-batch - 批量保存劳动能力（需本机授权，{items:[{laborId,capacities}]}，最多 30 人）`);
   console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);
@@ -3146,6 +3810,11 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  UMS_STOCK_COOKIE_URL - 库存 cookie 接口（返回 {cookie,backup}，未配 UMS_STOCK_COOKIE 时使用）`);
   console.log(`  UMS_REPLENISH_URL    - 补货查询接口（默认 shop.hemaos.com/replenish/listPageOfPost）`);
   console.log(`  UMS_REPLENISH_ORIGIN - 补货接口的 Origin/Referer（默认 portalpro.hemaos.com）`);
+  console.log(`  UMS_MOVE_URL         - 移库查询接口（默认 soc.hemaos.com/sameDeptMoveRecord/list）`);
+  console.log(`  UMS_MOVE_ORIGIN      - 移库接口的 Origin/Referer（默认 soc.hemaos.com）`);
+  console.log(`  UMS_FLOW_URL         - 流水查询接口（默认 rest-hm.hemaos.com/bundle/http.json）`);
+  console.log(`  UMS_FLOW_ORIGIN      - 流水接口的 Origin/Referer（默认 portalpro.hemaos.com）`);
+  console.log(`  UMS_FLOW_WAREHOUSE_ID / UMS_FLOW_WAREHOUSE_NAME / UMS_FLOW_USER_ID / UMS_FLOW_MERCHANT_CODE - 流水查询固定门店参数`);
   console.log('');
   console.log('【生成 scrypt 哈希的示例】');
   console.log('  node -e "const c=require(\'crypto\');const s=c.randomBytes(16);const h=c.scryptSync(process.argv[1],s,32);console.log(\'scrypt$\'+s.toString(\'hex\')+\'$\'+h.toString(\'hex\'))" 你的口令');

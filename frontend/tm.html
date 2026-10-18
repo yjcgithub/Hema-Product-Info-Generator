@@ -25,12 +25,13 @@
    <!-- 头部 -->
     <div class="header">
         <h1>盒马商品条码生成器Plus V6.0</h1>
-        <p>By YJC（前后端分离版）</p>
-        <div id="versionInfo" class="version-info" style="font-size:11px;color:rgba(255,255,255,0.7);margin-top:10px;margin-bottom: 10px;"></div>
+        <p>By YJC（前后端分离版）<span id="deviceAuthBadge" class="device-auth-badge" style="display:none;">已授权</span></p>
+        <div id="versionInfo" class="version-info" style="font-size:11px;color:rgba(255,255,255,0.7);margin-top:4px;margin-bottom:8px;"></div>
         <div class="nav-buttons">
             <a href="weight-barcode.html" target="_self" class="btn-update" style="text-decoration:none;">散称条码</a>
             <a href="time-barcode.html" target="_self" class="btn-update" style="text-decoration:none;">时间条码</a>
             <a href="https://zh.yjmc.xyz/simple/tm" target="_self" class="btn-update" style="text-decoration:none;">简易版</a>
+            <a href="labour.html" target="_self" class="btn-update" id="labourNavLink" style="text-decoration:none;display:none;">劳动能力</a>
             <a href="data-management.html" target="_self" class="btn-update" style="text-decoration:none;">管理</a>
             <a href="stats.html" target="_self" class="btn-update" style="text-decoration:none;">统计</a>
         </div>
@@ -79,6 +80,10 @@
             <div class="barcode-source-row">
                 <button type="button" id="barcodeSourceBtn" class="barcode-source-btn" style="display:none;">用商品编码生成</button>
                 <button type="button" id="stockQueryBtn" class="stock-query-btn" style="display:none;">库存查询</button>
+                <button type="button" id="replenishQueryBtn" class="stock-query-btn" style="display:none;">补货查询</button>
+                <button type="button" id="moveQueryBtn" class="stock-query-btn" style="display:none;">移库查询</button>
+                <button type="button" id="flowQueryBtn" class="stock-query-btn" style="display:none;">流水查询</button>
+                <button type="button" id="deviceAuthBtn" class="stock-query-btn device-auth-btn" style="display:none;">点击授权</button>
             </div>
             <div id="productInfo" class="product-info"></div>
         </div>

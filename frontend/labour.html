@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>劳动能力管理 - 条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <link rel="preconnect" href="https://api.yjmc.xyz" crossorigin>
+    <link rel="preconnect" href="https://zh.yjmc.xyz">
+    <script>
+        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="labour.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+</head>
+<body>
+<div class="page">
+    <header class="page-header">
+        <div class="header-left">
+            <a href="tm.html" class="back-link">← 返回主页</a>
+            <h1>劳动能力管理</h1>
+            <div id="versionInfo" class="version-info"></div>
+        </div>
+    </header>
+
+    <!-- 本机授权卡片 -->
+    <section id="authCard" class="card auth-card" style="display:none;">
+        <h2>本机授权</h2>
+        <p class="sub">劳动能力查询 / 修改需要本机授权。请将下方识别码告知管理员，在「数据管理 → 授权管理」中完成授权，授权后本页会自动进入。</p>
+        <div class="device-code" id="deviceCode">----</div>
+        <p class="sub" id="authStatus">正在获取本机识别码…</p>
+    </section>
+
+    <!-- 主面板 -->
+    <main id="mainPanel" style="display:none;">
+        <section class="card">
+            <div class="search-row">
+                <input type="text" id="nameInput" placeholder="输入姓名，如：陈博" autocomplete="off">
+                <button type="button" id="searchBtn" class="btn btn-primary">查询</button>
+                <span id="queryStatus" class="status"></span>
+            </div>
+            <div class="name-group-bar">
+                <span class="name-group-label">姓名组</span>
+                <div class="name-group-chips" id="nameGroupChips">
+                    <span class="name-group-empty">未设置姓名组</span>
+                </div>
+                <button type="button" id="nameGroupManageBtn" class="btn btn-outline btn-sm">管理分组</button>
+            </div>
+            <div class="group-switch-bar" id="groupSwitchBar" style="display:none;">
+                <span class="name-group-label">组内快速切换</span>
+                <div class="quick-switch-buttons" id="groupSwitchButtons"></div>
+                <span id="groupSwitchStatus" class="status"></span>
+            </div>
+            <div class="table-wrap">
+                <table class="labour-table">
+                    <thead>
+                        <tr>
+                            <th>姓名</th>
+                            <th>工号</th>
+                            <th>门店</th>
+                            <th>状态</th>
+                            <th>能力数</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="peopleBody">
+                        <tr><td colspan="6" class="empty">输入姓名后查询</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager" id="pager" style="display:none;">
+                <button type="button" id="prevBtn" class="btn btn-outline btn-sm" disabled>上一页</button>
+                <span id="pageInfo">第 1 / 1 页</span>
+                <button type="button" id="nextBtn" class="btn btn-outline btn-sm" disabled>下一页</button>
+            </div>
+        </section>
+
+        <section class="card editor" id="editor" style="display:none;">
+            <div class="editor-header">
+                <div class="editor-title-wrap">
+                    <h2 id="editorTitle">编辑能力</h2>
+                    <div id="editorMeta" class="sub"></div>
+                </div>
+                <div class="editor-actions">
+                    <input type="text" id="capFilter" placeholder="筛选能力名称 / 编码" autocomplete="off">
+                    <button type="button" id="saveBtn" class="btn btn-primary">保存能力</button>
+                    <button type="button" id="cancelBtn" class="btn btn-outline">取消</button>
+                </div>
+            </div>
+            <div id="capStats" class="status"></div>
+            <div class="quick-switch-bar">
+                <span class="quick-switch-label">快速切换</span>
+                <div class="quick-switch-buttons" id="quickSwitchButtons"></div>
+                <button type="button" id="quickSwitchManageBtn" class="btn btn-outline btn-sm">设置</button>
+            </div>
+            <div class="cap-list" id="capList"></div>
+            <div id="editorMsg" class="msg"></div>
+        </section>
+    </main>
+</div>
+
+<!-- 劳动能力分组设置 -->
+<div class="modal-overlay" id="nameGroupModal" style="display:none;">
+    <div class="modal group-modal">
+        <h3>劳动能力分组设置</h3>
+        <div class="group-tabs" id="groupTabs">
+            <button type="button" class="group-tab active" data-tab="name">姓名组</button>
+            <button type="button" class="group-tab" data-tab="cap">能力组</button>
+            <button type="button" class="group-tab" data-tab="switch">快速切换</button>
+        </div>
+
+        <!-- 姓名组 -->
+        <div class="group-panel" data-panel="name">
+            <p class="modal-tip">组内姓名用逗号、顿号或换行分隔；分组保存在服务端，所有管理员共用，最多 30 人/组。</p>
+            <input type="text" id="groupNameInput" placeholder="组名，如：水果部早班" autocomplete="off">
+            <textarea id="groupNamesInput" rows="4" placeholder="张三、李四、王五"></textarea>
+            <div class="group-editor-actions">
+                <button type="button" id="groupSaveBtn" class="btn btn-primary">保存分组</button>
+                <button type="button" id="groupResetBtn" class="btn btn-outline">清空输入</button>
+            </div>
+            <div id="groupMsg" class="msg"></div>
+            <div class="group-list" id="groupList"></div>
+        </div>
+
+        <!-- 能力组 -->
+        <div class="group-panel" data-panel="cap" style="display:none;">
+            <p class="modal-tip">能力组只用于列表分组展示，不会自动勾选；组内能力按勾选顺序显示。</p>
+            <input type="text" id="capGroupNameInput" placeholder="组名，如：拣货组" autocomplete="off">
+            <input type="text" id="capGroupFilter" class="picker-filter" placeholder="筛选能力名称 / 编码" autocomplete="off">
+            <div class="picker-list" id="capGroupPicker"></div>
+            <div class="group-editor-actions">
+                <button type="button" id="capGroupSaveBtn" class="btn btn-primary">保存能力组</button>
+                <button type="button" id="capGroupResetBtn" class="btn btn-outline">清空输入</button>
+            </div>
+            <div id="capGroupMsg" class="msg"></div>
+            <div class="group-list" id="capGroupList"></div>
+        </div>
+
+        <!-- 快速切换 -->
+        <div class="group-panel" data-panel="switch" style="display:none;">
+            <p class="modal-tip">快速切换只改动规则中列出的能力，其他已勾选能力保持不变。</p>
+            <input type="text" id="switchNameInput" placeholder="规则名，如：后场模式" autocomplete="off">
+            <div class="switch-pickers">
+                <div class="switch-picker">
+                    <div class="picker-title">关闭这些能力</div>
+                    <input type="text" id="switchOffFilter" class="picker-filter" placeholder="筛选" autocomplete="off">
+                    <div class="picker-list picker-sm" id="switchOffPicker"></div>
+                </div>
+                <div class="switch-picker">
+                    <div class="picker-title">开启这些能力</div>
+                    <input type="text" id="switchOnFilter" class="picker-filter" placeholder="筛选" autocomplete="off">
+                    <div class="picker-list picker-sm" id="switchOnPicker"></div>
+                </div>
+            </div>
+            <div class="group-editor-actions">
+                <button type="button" id="switchSaveBtn" class="btn btn-primary">保存规则</button>
+                <button type="button" id="switchResetBtn" class="btn btn-outline">清空输入</button>
+            </div>
+            <div id="switchMsg" class="msg"></div>
+            <div class="group-list" id="switchList"></div>
+        </div>
+
+        <div class="modal-actions">
+            <button type="button" id="groupCloseBtn" class="btn btn-outline">关闭</button>
+        </div>
+    </div>
+</div>
+
+<script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+<script>document.write('<script src="labour.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+</body>
+</html>

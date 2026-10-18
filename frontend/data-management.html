@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -70,7 +70,7 @@
 
             <!-- 功能开关 -->
             <div class="section">
-                <h3>功能开关 <span class="hint">关闭后首页隐藏对应入口，并禁止调用相关接口</span></h3>
+                <h3>功能开关 <span class="hint">关闭后首页隐藏对应入口，并禁止调用相关接口；补货 / 移库 / 流水查询还需在下方「授权管理」中对本机授权</span></h3>
                 <div class="info-row" style="gap:16px;flex-wrap:wrap;">
                     <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
                         <input type="checkbox" id="featureStockQuery" style="width:16px;height:16px;"> 库存查询
@@ -78,9 +78,41 @@
                     <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
                         <input type="checkbox" id="featureReplenishQuery" style="width:16px;height:16px;"> 补货查询
                     </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
+                        <input type="checkbox" id="featureMoveQuery" style="width:16px;height:16px;"> 移库查询
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
+                        <input type="checkbox" id="featureFlowQuery" style="width:16px;height:16px;"> 流水查询
+                    </label>
                     <button class="btn-primary btn-sm" id="featureSaveBtn" style="margin-left:auto">保存开关</button>
                 </div>
                 <div class="hint" id="featureStatus" style="margin-top:8px;">加载中...</div>
+            </div>
+
+            <!-- 授权管理（补货 / 移库 / 流水查询） -->
+            <div class="section">
+                <h3>授权管理 <span class="hint">访客在首页点击「点击授权」获取四位识别码，在此授权后即可显示补货 / 移库 / 流水查询</span></h3>
+                <div class="info-row">
+                    <button class="btn-primary btn-sm" id="deviceAuthRefreshBtn">刷新列表</button>
+                    <span class="hint" id="deviceAuthStatus" style="margin-left:auto;">加载中...</span>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>识别码</th>
+                                <th>状态</th>
+                                <th>备注</th>
+                                <th>申请时间</th>
+                                <th>授权时间</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="deviceAuthBody">
+                            <tr><td colspan="6" class="empty-tip">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <!-- 商品列表 -->

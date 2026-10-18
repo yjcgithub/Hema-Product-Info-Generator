@@ -83,19 +83,47 @@ CREATE TABLE IF NOT EXISTS ums_records (
   ip      TEXT NOT NULL DEFAULT ''
 );
 
--- 库存 / 补货查询明细（id 越大越新；最多保留 5000 条）
--- type: stock=库存查询 | replenish=补货查询
+-- 本机授权（访客点击「点击授权」获取四位识别码，管理员在后台授权）
+-- status: 0=待授权 | 1=已授权
+CREATE TABLE IF NOT EXISTS device_auth (
+  device_id     TEXT PRIMARY KEY,
+  code          TEXT NOT NULL UNIQUE,
+  remark        TEXT NOT NULL DEFAULT '',
+  status        INTEGER NOT NULL DEFAULT 0,
+  ip            TEXT NOT NULL DEFAULT '',
+  created_at    INTEGER NOT NULL DEFAULT 0,
+  authorized_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_device_auth_status ON device_auth(status);
+
+-- 劳动能力分组（type: name=姓名组 | cap=能力组 | switch=快速切换规则）
+-- data 为 JSON：name -> {names[],members[]}；cap -> {codes[]}；switch -> {on[],off[]}
+CREATE TABLE IF NOT EXISTS labour_groups (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  type       TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  data       TEXT NOT NULL DEFAULT '{}',
+  sort       INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_labour_groups_type ON labour_groups(type, sort, id);
+
+-- 库存 / 补货 / 移库 / 流水查询明细（id 越大越新；最多保留 5000 条）
+-- type: stock=库存查询 | replenish=补货查询 | move=移库查询 | flow=流水查询
 CREATE TABLE IF NOT EXISTS query_logs (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  time      TEXT NOT NULL,
-  type      TEXT NOT NULL DEFAULT 'stock',
-  input     TEXT NOT NULL DEFAULT '',
-  sku_code  TEXT NOT NULL DEFAULT '',
-  sku_name  TEXT NOT NULL DEFAULT '',
-  dept_name TEXT NOT NULL DEFAULT '',
-  detail    TEXT NOT NULL DEFAULT '',
-  result    TEXT NOT NULL DEFAULT '',
-  ip        TEXT NOT NULL DEFAULT ''
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  time          TEXT NOT NULL,
+  type          TEXT NOT NULL DEFAULT 'stock',
+  input         TEXT NOT NULL DEFAULT '',
+  sku_code      TEXT NOT NULL DEFAULT '',
+  sku_name      TEXT NOT NULL DEFAULT '',
+  dept_name     TEXT NOT NULL DEFAULT '',
+  detail        TEXT NOT NULL DEFAULT '',
+  result        TEXT NOT NULL DEFAULT '',
+  ip            TEXT NOT NULL DEFAULT '',
+  device_code   TEXT NOT NULL DEFAULT '',
+  device_remark TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_query_logs_type_id ON query_logs(type, id);
 `);
@@ -106,6 +134,19 @@ CREATE INDEX IF NOT EXISTS idx_query_logs_type_id ON query_logs(type, id);
   if (!cols.includes('deptName')) {
     db.exec("ALTER TABLE products ADD COLUMN deptName TEXT NOT NULL DEFAULT ''");
     console.log('[db] products 表已新增 deptName 列');
+  }
+}
+
+// 迁移：老库的 query_logs 表补 device_code / device_remark 列（记录授权识别码与备注）
+{
+  const cols = db.pragma('table_info(query_logs)').map(c => c.name);
+  if (!cols.includes('device_code')) {
+    db.exec("ALTER TABLE query_logs ADD COLUMN device_code TEXT NOT NULL DEFAULT ''");
+    console.log('[db] query_logs 表已新增 device_code 列');
+  }
+  if (!cols.includes('device_remark')) {
+    db.exec("ALTER TABLE query_logs ADD COLUMN device_remark TEXT NOT NULL DEFAULT ''");
+    console.log('[db] query_logs 表已新增 device_remark 列');
   }
 }
 
