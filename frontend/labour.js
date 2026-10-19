@@ -15,6 +15,7 @@ const state = {
     catalog: [],            // 当前编辑对象可选的能力（配置 + 已存在但不可配置的能力）
     catalogMap: {},
     selected: {},           // code -> { subCode: true }
+    subOpen: {},            // code -> true 表示展开二级能力
     subOptions: {},         // code -> 子能力数组
     subFetched: {},         // code -> true 表示已从上游拉取过完整子能力列表
     filter: '',
@@ -1301,6 +1302,7 @@ function openEditor(person) {
     state.filter = '';
     dom.capFilter.value = '';
     state.selected = {};
+    state.subOpen = {};
     state.subOptions = {};
     state.subFetched = {};
     state.catalogMap = {};
@@ -1379,7 +1381,8 @@ const COMMON_CAP_CODES = [
     'fifo_front_to_back',        // 先进先出-前备后
     'expiry_inspection',         // 效期巡检5.0
     'loop_inventory_event',      // 循环盘点
-    'cycle_count'                // 周期盘点
+    'cycle_count',               // 周期盘点
+    'reserve'                    // 预留
 ];
 const COMMON_CAP_ORDER = {};
 COMMON_CAP_CODES.forEach(function(code, idx) { COMMON_CAP_ORDER[code] = idx; });
@@ -1388,18 +1391,39 @@ function isCommonCap(code) {
     return Object.prototype.hasOwnProperty.call(COMMON_CAP_ORDER, code);
 }
 
+// 子能力超过该数量时默认折叠，点击展开
+const SUB_FOLD_THRESHOLD = 5;
+
 function capItemHtml(c) {
     const checked = Object.prototype.hasOwnProperty.call(state.selected, c.code);
     const locked = c.configurable === false;
-    const subs = checked && c.allowSubCap ? subChipsHtml(c) : '';
+    const hasSubs = checked && c.allowSubCap;
+    let subs = '';
+    let subToggle = '';
+    if (hasSubs) {
+        const options = state.subOptions[c.code];
+        if (!options) {
+            subs = '<div class="cap-subs"><span class="sub-hint">正在加载子能力…</span></div>';
+        } else if (options.length > SUB_FOLD_THRESHOLD) {
+            const subOpen = state.subOpen[c.code] === true;
+            subs = subOpen ? subChipsHtml(c) : '';
+            subToggle = '<button type="button" class="cap-sub-toggle" data-sub-toggle="' + escapeHtml(c.code) + '" aria-expanded="' + (subOpen ? 'true' : 'false') + '">' +
+                (subOpen ? '收起二级能力 ▲' : '展开二级能力（' + options.length + ' 项）▼') + '</button>';
+        } else {
+            subs = subChipsHtml(c);
+        }
+    }
     return '<div class="cap-item' + (checked ? ' checked' : '') + (locked ? ' locked' : '') + '">' +
-        '<label class="cap-head">' +
-            '<input type="checkbox" class="cap-check" data-code="' + escapeHtml(c.code) + '"' +
-                (checked ? ' checked' : '') + (locked ? ' disabled' : '') + '>' +
-            '<span class="cap-name">' + escapeHtml(c.name || c.code) + '</span>' +
-            '<span class="cap-code">' + escapeHtml(c.code) + '</span>' +
-            (locked ? '<span class="cap-lock-tip">不可配置</span>' : '') +
-        '</label>' +
+        '<div class="cap-row">' +
+            '<label class="cap-head">' +
+                '<input type="checkbox" class="cap-check" data-code="' + escapeHtml(c.code) + '"' +
+                    (checked ? ' checked' : '') + (locked ? ' disabled' : '') + '>' +
+                '<span class="cap-name">' + escapeHtml(c.name || c.code) + '</span>' +
+                '<span class="cap-code">' + escapeHtml(c.code) + '</span>' +
+                (locked ? '<span class="cap-lock-tip">不可配置</span>' : '') +
+            '</label>' +
+            subToggle +
+        '</div>' +
         subs +
         '</div>';
 }
@@ -1435,10 +1459,13 @@ function renderCapList() {
             common.map(capItemHtml).join('');
     }
 
+    const groupUsed = {};
     capGroups.forEach(function(group) {
         const members = [];
         (group.codes || []).forEach(function(code) {
-            if (used[code] || !byCode[code]) return;
+            // 能力组始终展示组内能力（可与常用能力重复），组间不重复
+            if (groupUsed[code] || !byCode[code]) return;
+            groupUsed[code] = true;
             used[code] = true;
             members.push(byCode[code]);
         });
@@ -1577,6 +1604,7 @@ function onCapToggle(code, checked) {
         if (cap.allowSubCap && !state.subFetched[code]) loadSubOptions([code]);
     } else {
         delete state.selected[code];
+        delete state.subOpen[code];
     }
     renderCapList();
 }
@@ -1697,6 +1725,13 @@ function bindEvents() {
     });
     dom.capFilter.addEventListener('input', function() {
         state.filter = dom.capFilter.value || '';
+        renderCapList();
+    });
+    dom.capList.addEventListener('click', function(e) {
+        const toggle = e.target.closest('button[data-sub-toggle]');
+        if (!toggle) return;
+        const code = toggle.getAttribute('data-sub-toggle');
+        state.subOpen[code] = !state.subOpen[code];
         renderCapList();
     });
     dom.capList.addEventListener('change', function(e) {

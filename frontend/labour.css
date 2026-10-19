@@ -816,7 +816,6 @@ input[type="password"]:focus {
     gap: 10px;
     max-height: 58vh;
     overflow-y: auto;
-    overscroll-behavior: contain;
     padding-right: 4px;
 }
 
@@ -856,10 +855,18 @@ input[type="password"]:focus {
     background: #fafafa;
 }
 
+.cap-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .cap-head {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex: 1;
+    min-width: 0;
     cursor: pointer;
     user-select: none;
 }
@@ -898,6 +905,24 @@ input[type="password"]:focus {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+}
+
+/* 二级能力展开 / 收起（位于卡片标题行右侧） */
+.cap-sub-toggle {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #1890ff;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.cap-sub-toggle:hover {
+    color: #096dd9;
 }
 
 .sub-chip {
@@ -1059,6 +1084,7 @@ input[type="password"]:focus {
         border: none;
         border-radius: 0;
         margin-top: 10px;
+        -webkit-overflow-scrolling: touch;
     }
 
     .labour-table {
@@ -1180,10 +1206,20 @@ input[type="password"]:focus {
         max-height: none;
         margin-top: 10px;
         padding-right: 0;
+        overflow: visible;
     }
 
     .cap-item {
         padding: 10px;
+    }
+
+    .cap-sub-toggle {
+        margin-left: auto;
+        padding: 4px 0;
+    }
+
+    .cap-row {
+        flex-wrap: wrap;
     }
 
     /* 分组设置弹窗：手机端改为底部抽屉 */
@@ -1196,6 +1232,11 @@ input[type="password"]:focus {
         max-height: 90vh;
         padding: 14px;
         border-radius: 14px 14px 0 0;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .picker-list {
+        -webkit-overflow-scrolling: touch;
     }
 
     .modal.group-modal {

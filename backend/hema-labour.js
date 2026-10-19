@@ -7,7 +7,9 @@
  *   POST {LABOUR_BASE}/laborCapacity/getSubCapacityByParent 批量查询子能力（body 为父能力 code 数组）
  *   POST {LABOUR_BASE}/laborCapacity/saveCapacities/:laborId 保存某人能力
  *
- * 登录态：与商品接口共用 cookie（含 WDKSESSID / WDK_SECRET / WDK_UA），
+ * 登录态：与商品接口共用 cookie 接口（含 WDKSESSID / WDK_SECRET / WDK_UA）；
+ *        接口同时返回主账号 cookie 与 backup 备用账号 cookie，
+ *        主 cookie 请求失败（未登录/无权限/登录页）时自动切换 backup 重试。
  *        并把 Cookie 中的 X-XSRF-TOKEN 同步到 xsrf-token 请求头。
  */
 const LABOUR_BASE = (process.env.UMS_LABOUR_BASE || 'https://atp-middleware.hemaos.com/portalApi').replace(/\/+$/, '');
@@ -18,7 +20,7 @@ const TIMEOUT_MS = 10000;
 // 配置类数据缓存时间：尽量减少对上游的重复请求
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
-let cachedCookie = null;
+let cachedCookies = null; // [主账号 cookie, 备用账号 cookie]
 let configsCache = { at: 0, items: null };
 const subCapacityCache = new Map(); // parentCode -> { at, items }
 // 按姓名查询的短时缓存：姓名组批量查询时避免重复打上游
@@ -42,19 +44,23 @@ function cookieValue(cookie, name) {
   return '';
 }
 
-async function fetchCookie() {
+async function fetchCookies() {
   const res = await fetchWithTimeout(COOKIE_URL, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`cookie 接口 HTTP ${res.status}`);
   const data = await res.json();
-  const cookie = data && typeof data.cookie === 'string' ? data.cookie.trim() : '';
-  if (!cookie) throw new Error('cookie 接口未返回有效 cookie');
-  cachedCookie = cookie;
-  return cookie;
+  const list = [];
+  [data && data.cookie, data && data.backup].forEach(function(value) {
+    const cookie = typeof value === 'string' ? value.trim() : '';
+    if (cookie && !list.includes(cookie)) list.push(cookie);
+  });
+  if (!list.length) throw new Error('cookie 接口未返回有效 cookie');
+  cachedCookies = list;
+  return list;
 }
 
-async function getCookie(force) {
-  if (!force && cachedCookie) return cachedCookie;
-  return fetchCookie();
+async function getCookies(force) {
+  if (!force && cachedCookies && cachedCookies.length) return cachedCookies;
+  return fetchCookies();
 }
 
 /**
@@ -63,61 +69,74 @@ async function getCookie(force) {
  */
 async function request(path, method, body) {
   let lastError = '劳动能力接口请求失败';
+  let lastReason = 'api';
   for (let attempt = 0; attempt < 2; attempt++) {
-    let cookie;
+    let cookies;
     try {
-      cookie = await getCookie(attempt > 0);
+      cookies = await getCookies(attempt > 0);
     } catch (err) {
       return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
     }
 
-    const xsrf = cookieValue(cookie, 'X-XSRF-TOKEN');
-    const headers = {
-      accept: 'application/json, text/plain, */*',
-      Cookie: cookie,
-      Origin: LABOUR_ORIGIN,
-      Referer: `${LABOUR_ORIGIN}/`,
-      'User-Agent': UA
-    };
-    if (body !== undefined) headers['content-type'] = 'application/json;charset=UTF-8';
-    if (xsrf) headers['xsrf-token'] = xsrf;
+    // 先主账号，失败后自动切换备用账号
+    for (let i = 0; i < cookies.length; i++) {
+      const cookie = cookies[i];
+      const xsrf = cookieValue(cookie, 'X-XSRF-TOKEN');
+      const headers = {
+        accept: 'application/json, text/plain, */*',
+        Cookie: cookie,
+        Origin: LABOUR_ORIGIN,
+        Referer: `${LABOUR_ORIGIN}/`,
+        'User-Agent': UA
+      };
+      if (body !== undefined) headers['content-type'] = 'application/json;charset=UTF-8';
+      if (xsrf) headers['xsrf-token'] = xsrf;
 
-    let res;
-    try {
-      res = await fetchWithTimeout(LABOUR_BASE + path, {
-        method: method || 'GET',
-        headers: headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'manual'
-      });
-    } catch (err) {
-      lastError = `请求劳动能力接口失败：${err.message}`;
-      continue;
-    }
+      let res;
+      try {
+        res = await fetchWithTimeout(LABOUR_BASE + path, {
+          method: method || 'GET',
+          headers: headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          redirect: 'manual'
+        });
+      } catch (err) {
+        lastError = `请求劳动能力接口失败：${err.message}`;
+        lastReason = 'network';
+        continue;
+      }
 
-    if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
-      cachedCookie = null;
-      lastError = '劳动能力接口未登录（登录态缺失或已过期）';
-      continue;
-    }
-    if (!res.ok) {
-      lastError = `劳动能力接口 HTTP ${res.status}`;
-      continue;
-    }
+      if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
+        cachedCookies = null;
+        lastError = '劳动能力接口未登录（登录态缺失或已过期）';
+        lastReason = 'auth';
+        continue;
+      }
+      if (!res.ok) {
+        lastError = `劳动能力接口 HTTP ${res.status}`;
+        lastReason = 'http';
+        continue;
+      }
 
-    const text = await res.text();
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch (e) {
-      return { ok: false, reason: 'parse', message: '劳动能力接口返回非 JSON（可能登录态已失效）' };
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        cachedCookies = null;
+        lastError = '劳动能力接口返回非 JSON（可能登录态已失效）';
+        lastReason = 'parse';
+        continue;
+      }
+      if (data && data.success === false) {
+        lastError = data.message || data.msgInfo || '劳动能力接口返回失败';
+        lastReason = 'api';
+        continue;
+      }
+      return { ok: true, data: data };
     }
-    if (data && data.success === false) {
-      return { ok: false, reason: 'api', message: data.message || data.msgInfo || '劳动能力接口返回失败' };
-    }
-    return { ok: true, data: data };
   }
-  return { ok: false, message: lastError };
+  return { ok: false, reason: lastReason, message: lastError };
 }
 
 /**
@@ -139,6 +158,7 @@ async function queryLabours(opts) {
   const payload = result.data && result.data.data ? result.data.data : {};
   const page = payload.page || {};
   const list = Array.isArray(payload.data) ? payload.data : [];
+  // 能力管理不加载 INACTIVE（离职/停用）人员
   const items = list.map(it => ({
     id: it.id == null ? '' : it.id,
     laborId: it.laborId || '',
@@ -173,7 +193,7 @@ async function queryLabours(opts) {
         umsPartitionId: s.umsPartitionId == null ? null : s.umsPartitionId
       }))
     }))
-  }));
+  })).filter(it => String(it.workStatus || '').toUpperCase() !== 'INACTIVE');
 
   return {
     ok: true,
