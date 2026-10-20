@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
@@ -77,16 +77,31 @@ function renderDeviceAuthCode() {
     if (el) el.textContent = deviceAuth.code || '----';
 }
 
-// 「点击授权」按钮的显示时机与库存查询一致：查到商品后才出现
-function updateDeviceAuthButton(hasProduct) {
-    if (!dom.deviceAuthBtn) return;
-    const canUse = featureFlags.replenishQuery || featureFlags.moveQuery || featureFlags.flowQuery;
-    const show = hasProduct && canUse && !deviceAuth.authorized;
-    dom.deviceAuthBtn.style.display = show ? '' : 'none';
-    dom.deviceAuthBtn.onclick = show ? openDeviceAuthModal : null;
+// 连续点击页头 5 次打开「更多功能」（本机授权）
+function initHeaderTapTrigger() {
+    const header = document.querySelector('.header');
+    if (!header) return;
+    let count = 0;
+    let timer = null;
+    header.addEventListener('click', function(e) {
+        // 忽略导航按钮、输入框等交互元素
+        if (e.target.closest('a, button, input, textarea, select')) return;
+        count++;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function() {
+            count = 0;
+            timer = null;
+        }, 1000);
+        if (count >= 5) {
+            count = 0;
+            clearTimeout(timer);
+            timer = null;
+            openDeviceAuthModal();
+        }
+    });
 }
 
-// 同步授权相关 UI：已授权后隐藏「点击授权」，并在页头显示「已授权」
+// 同步授权相关 UI：已授权后页头显示「已授权」
 function updateDeviceAuthUI() {
     if (dom.deviceAuthBadge) {
         dom.deviceAuthBadge.style.display = deviceAuth.authorized ? '' : 'none';
@@ -96,7 +111,6 @@ function updateDeviceAuthUI() {
         dom.labourNavLink.style.display = deviceAuth.authorized ? '' : 'none';
     }
     const hasProduct = !!(lastGenContext && lastGenContext.result && lastGenContext.result.product);
-    updateDeviceAuthButton(hasProduct);
     // 授权状态变化后，按当前商品刷新三个查询按钮
     if (hasProduct) {
         setProductActionButtons(lastGenContext.result);
@@ -123,7 +137,10 @@ function openDeviceAuthModal() {
     document.body.appendChild(overlay);
     lockPageScroll();
 
-    let timer = setInterval(checkDeviceAuthStatus, 3000);
+    let timer = null;
+    if (!deviceAuth.authorized) {
+        timer = setInterval(checkDeviceAuthStatus, 3000);
+    }
     if (!deviceAuth.code) initDeviceAuth();
 
     function checkDeviceAuthStatus() {
@@ -175,7 +192,6 @@ const dom = {
     replenishQueryBtn: document.getElementById('replenishQueryBtn'),
     moveQueryBtn: document.getElementById('moveQueryBtn'),
     flowQueryBtn: document.getElementById('flowQueryBtn'),
-    deviceAuthBtn: document.getElementById('deviceAuthBtn'),
     deviceAuthBadge: document.getElementById('deviceAuthBadge'),
     labourNavLink: document.getElementById('labourNavLink'),
     historyList: document.getElementById('historyList'),
@@ -219,6 +235,7 @@ document.addEventListener('DOMContentLoaded', function () {
     reportVisitor();
     loadFeatureFlags();
     initDeviceAuth();
+    initHeaderTapTrigger();
     initCodeFormatCheck();
 });
 
@@ -712,7 +729,6 @@ function setProductActionButtons(result) {
     bindActionButton(dom.replenishQueryBtn, !!(product && featureFlags.replenishQuery && deviceAuth.authorized), product, related, openReplenishQueryModal);
     bindActionButton(dom.moveQueryBtn, !!(product && featureFlags.moveQuery && deviceAuth.authorized), product, related, openMoveQueryModal);
     bindActionButton(dom.flowQueryBtn, !!(product && featureFlags.flowQuery && deviceAuth.authorized), product, related, openFlowQueryModal);
-    updateDeviceAuthButton(!!product);
 }
 
 function bindActionButton(btn, enabled, product, related, handler) {
@@ -723,7 +739,7 @@ function bindActionButton(btn, enabled, product, related, handler) {
 }
 
 function hideProductActionButtons() {
-    [dom.stockQueryBtn, dom.replenishQueryBtn, dom.moveQueryBtn, dom.flowQueryBtn, dom.deviceAuthBtn].forEach(btn => {
+    [dom.stockQueryBtn, dom.replenishQueryBtn, dom.moveQueryBtn, dom.flowQueryBtn].forEach(btn => {
         if (!btn) return;
         btn.style.display = 'none';
         btn.onclick = null;
@@ -1658,6 +1674,10 @@ function initLoginModal() {
             if (e.key === 'Enter') doLogin();
         });
     }
+    // 点击遮罩空白处关闭登录弹窗
+    loginModal.addEventListener('click', function(e) {
+        if (e.target === loginModal) closeLoginModal();
+    });
 }
 
 function openLoginModal(callback) {

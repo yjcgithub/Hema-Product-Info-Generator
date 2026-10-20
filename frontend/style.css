@@ -1868,6 +1868,7 @@ body.modal-open {
     padding: 20px 22px;
     width: 90%;
     max-width: 360px;
+    box-sizing: border-box;
     animation: modalSlideUp 0.3s ease;
 }
 .modal h3 {
