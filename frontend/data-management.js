@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -17,6 +17,10 @@ const state = {
     umsPageSize: 20,                                // UMS 补录记录每页条数
     umsKeyword: '',                                 // UMS 补录记录搜索关键词
     umsTotal: 0,                                    // UMS 补录记录总条数
+    labourLogPage: 1,                               // 劳动能力修改记录当前页码
+    labourLogPageSize: 20,                          // 劳动能力修改记录每页条数
+    labourLogKeyword: '',                           // 劳动能力修改记录搜索关键词
+    labourLogTotal: 0,                              // 劳动能力修改记录总条数
     annList: [],                                    // 公告列表（全部，含禁用）
     annEditingId: null,                             // 当前编辑中的公告 ID（null 表示未选中）
     annEditingDraft: null,                          // 当前编辑中的公告草稿对象
@@ -98,6 +102,13 @@ const dom = {
     umsPrevBtn: document.getElementById('umsPrevBtn'),
     umsNextBtn: document.getElementById('umsNextBtn'),
     umsPageInfo: document.getElementById('umsPageInfo'),
+    labourLogBody: document.getElementById('labourLogBody'),
+    labourLogSearchInput: document.getElementById('labourLogSearchInput'),
+    labourLogSearchBtn: document.getElementById('labourLogSearchBtn'),
+    labourLogRefreshBtn: document.getElementById('labourLogRefreshBtn'),
+    labourLogPrevBtn: document.getElementById('labourLogPrevBtn'),
+    labourLogNextBtn: document.getElementById('labourLogNextBtn'),
+    labourLogPageInfo: document.getElementById('labourLogPageInfo'),
     annList: document.getElementById('annList'),
     annNewBtn: document.getElementById('annNewBtn'),
     annEditEmpty: document.getElementById('annEditEmpty'),
@@ -350,6 +361,40 @@ function bindEvents() {
             if (state.umsPage < maxPage) { state.umsPage++; loadUmsRecords(); }
         });
     }
+    // 劳动能力修改记录
+    if (dom.labourLogSearchBtn) {
+        dom.labourLogSearchBtn.addEventListener('click', function() {
+            state.labourLogPage = 1;
+            state.labourLogKeyword = dom.labourLogSearchInput ? dom.labourLogSearchInput.value.trim() : '';
+            loadLabourLogs();
+        });
+    }
+    if (dom.labourLogSearchInput) {
+        dom.labourLogSearchInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                state.labourLogPage = 1;
+                state.labourLogKeyword = this.value.trim();
+                loadLabourLogs();
+            }
+        });
+    }
+    if (dom.labourLogRefreshBtn) {
+        dom.labourLogRefreshBtn.addEventListener('click', function() {
+            state.labourLogPage = 1;
+            loadLabourLogs();
+        });
+    }
+    if (dom.labourLogPrevBtn) {
+        dom.labourLogPrevBtn.addEventListener('click', function() {
+            if (state.labourLogPage > 1) { state.labourLogPage--; loadLabourLogs(); }
+        });
+    }
+    if (dom.labourLogNextBtn) {
+        dom.labourLogNextBtn.addEventListener('click', function() {
+            const maxPage = Math.max(1, Math.ceil(state.labourLogTotal / state.labourLogPageSize));
+            if (state.labourLogPage < maxPage) { state.labourLogPage++; loadLabourLogs(); }
+        });
+    }
     if (dom.annNewBtn) dom.annNewBtn.addEventListener('click', createAnnouncement);
     if (dom.annSaveBtn) dom.annSaveBtn.addEventListener('click', saveAnnouncement);
     if (dom.annResetBtn) dom.annResetBtn.addEventListener('click', resetAnnouncementDraft);
@@ -500,6 +545,7 @@ function enterManagePanel() {
     loadFeatureSettings();
     loadDeviceAuthList();
     applyUmsVisibility();
+    loadLabourLogs();
 }
 
 function doLogout() {
@@ -1393,6 +1439,57 @@ function renderUmsRecords(list, totalPages) {
             '<td>' + escapeHtml(r.code || '-') + '</td>' +
             '<td>' + (tail || '-') + '</td>' +
             '<td>' + escapeHtml(r.ip || '-') + '</td>' +
+            '</tr>';
+    }).join('');
+}
+
+// ====== 劳动能力修改记录 ======
+function loadLabourLogs() {
+    if (!dom.labourLogBody) return;
+    dom.labourLogBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载中...</td></tr>';
+    const query = '?page=' + state.labourLogPage + '&pageSize=' + state.labourLogPageSize +
+        '&keyword=' + encodeURIComponent(state.labourLogKeyword);
+    apiFetch('/labour/logs' + query, { auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw data;
+            state.labourLogTotal = data.total || 0;
+            renderLabourLogs(data.data || [], data.totalPages || 1);
+        })
+        .catch(err => {
+            dom.labourLogBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载失败</td></tr>';
+            showToast('加载劳动能力修改记录失败: ' + (err.message || '未知错误'), 'error');
+        });
+}
+
+function renderLabourLogs(list, totalPages) {
+    const maxPage = Math.max(1, totalPages);
+    if (state.labourLogPage > maxPage) state.labourLogPage = maxPage;
+    if (dom.labourLogPageInfo) dom.labourLogPageInfo.textContent = state.labourLogPage + '/' + maxPage + ' (共' + state.labourLogTotal + '条)';
+    if (dom.labourLogPrevBtn) dom.labourLogPrevBtn.disabled = state.labourLogPage <= 1;
+    if (dom.labourLogNextBtn) dom.labourLogNextBtn.disabled = state.labourLogPage >= maxPage;
+
+    if (!list.length) {
+        dom.labourLogBody.innerHTML = '<tr><td colspan="6" class="empty-tip">' +
+            (state.labourLogKeyword ? '没有匹配的修改记录' : '暂无修改记录') + '</td></tr>';
+        return;
+    }
+    dom.labourLogBody.innerHTML = list.map(r => {
+        const who = (r.personName || r.laborId || '-') +
+            (r.personName && r.laborId ? '（' + r.laborId + '）' : '');
+        const lines = [];
+        if (r.added && r.added.length) lines.push('新增：' + r.added.join('、'));
+        if (r.removed && r.removed.length) lines.push('移除：' + r.removed.join('、'));
+        if (r.addedSubs && r.addedSubs.length) lines.push('二级新增：' + r.addedSubs.join('、'));
+        if (r.removedSubs && r.removedSubs.length) lines.push('二级移除：' + r.removedSubs.join('、'));
+        const detail = lines.length ? escapeHtml(lines.join('\n')).replace(/\n/g, '<br>') : '能力未变化';
+        return '<tr>' +
+            '<td>' + escapeHtml(formatIsoTime(r.time)) + '</td>' +
+            '<td>' + escapeHtml(who) + '</td>' +
+            '<td>' + escapeHtml(r.workNo || '-') + '</td>' +
+            '<td>' + (r.beforeCount || 0) + ' → ' + (r.afterCount || 0) + '</td>' +
+            '<td>' + detail + '</td>' +
+            '<td>' + escapeHtml(r.operator || '-') + '</td>' +
             '</tr>';
     }).join('');
 }

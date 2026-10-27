@@ -1271,6 +1271,7 @@ function applySwitchRuleToGroup(id) {
                 items.push({
                     laborId: person.laborId,
                     name: person.name || '',
+                    workNo: person.workNo || '',
                     capacities: capacitiesToPayload(next),
                     // 供后端记录「新增/移除」明细
                     before: capacitiesToPayload(person.capacities || [])
@@ -1672,6 +1673,7 @@ function saveCapacities() {
         body: {
             capacities: payload,
             name: state.editing.name || '',
+            workNo: state.editing.workNo || '',
             // 供后端记录「新增/移除」明细
             before: capacitiesToPayload(state.editing.capacities || [])
         }

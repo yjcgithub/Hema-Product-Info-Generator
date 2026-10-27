@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -405,6 +405,39 @@
                     <button class="btn-primary btn-sm" id="umsPrevBtn">上一页</button>
                     <span class="page-info" id="umsPageInfo">1/1</span>
                     <button class="btn-primary btn-sm" id="umsNextBtn">下一页</button>
+                </div>
+            </div>
+
+            <!-- 劳动能力修改记录 -->
+            <div class="section" id="labourLogsSection">
+                <h3>劳动能力修改记录 <span class="hint">每次保存能力后记录人员与能力增删明细（按时间倒序，最多保留 5000 条）</span></h3>
+                <div class="info-row">
+                    <label>搜索:</label>
+                    <input type="text" id="labourLogSearchInput" placeholder="按姓名/工号/ID/能力/操作设备搜索">
+                    <button class="btn-primary" id="labourLogSearchBtn">搜索</button>
+                    <button class="btn-primary" id="labourLogRefreshBtn" style="margin-left:auto">刷新</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>人员</th>
+                                <th>工号</th>
+                                <th>能力数</th>
+                                <th>变更明细</th>
+                                <th>操作设备</th>
+                            </tr>
+                        </thead>
+                        <tbody id="labourLogBody">
+                            <tr><td colspan="6" class="empty-tip">点击刷新加载修改记录</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination">
+                    <button class="btn-primary btn-sm" id="labourLogPrevBtn">上一页</button>
+                    <span class="page-info" id="labourLogPageInfo">1/1</span>
+                    <button class="btn-primary btn-sm" id="labourLogNextBtn">下一页</button>
                 </div>
             </div>
 

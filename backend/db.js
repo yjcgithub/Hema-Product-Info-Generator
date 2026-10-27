@@ -109,6 +109,27 @@ CREATE TABLE IF NOT EXISTS labour_groups (
 );
 CREATE INDEX IF NOT EXISTS idx_labour_groups_type ON labour_groups(type, sort, id);
 
+-- 劳动能力修改记录（每次保存成功一条；added/removed 等为 JSON 数组文本）
+-- batch_id 用于把一次批量保存的多人生成同一批号；最多保留 5000 条
+CREATE TABLE IF NOT EXISTS labour_logs (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  time         TEXT NOT NULL,
+  labor_id     TEXT NOT NULL DEFAULT '',
+  person_name  TEXT NOT NULL DEFAULT '',
+  work_no      TEXT NOT NULL DEFAULT '',
+  batch_id     TEXT NOT NULL DEFAULT '',
+  before_count INTEGER NOT NULL DEFAULT 0,
+  after_count  INTEGER NOT NULL DEFAULT 0,
+  added        TEXT NOT NULL DEFAULT '[]',
+  removed      TEXT NOT NULL DEFAULT '[]',
+  added_subs   TEXT NOT NULL DEFAULT '[]',
+  removed_subs TEXT NOT NULL DEFAULT '[]',
+  operator     TEXT NOT NULL DEFAULT '',
+  ip           TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_labour_logs_labor ON labour_logs(labor_id, id);
+CREATE INDEX IF NOT EXISTS idx_labour_logs_time ON labour_logs(time);
+
 -- 库存 / 补货 / 移库 / 流水查询明细（id 越大越新；最多保留 5000 条）
 -- type: stock=库存查询 | replenish=补货查询 | move=移库查询 | flow=流水查询
 CREATE TABLE IF NOT EXISTS query_logs (

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -3341,6 +3341,104 @@ function requireLabourAccess(req, res, next) {
   next();
 }
 
+// ====== 劳动能力修改记录（labour_logs） ======
+const MAX_LABOUR_LOGS = 5000;
+const LABOUR_LOG_FILTER_SQL =
+  `WHERE (@laborId = '' OR labor_id = @laborId)
+     AND (@kw = '' OR person_name LIKE @kw ESCAPE '\\' OR work_no LIKE @kw ESCAPE '\\'
+       OR labor_id LIKE @kw ESCAPE '\\' OR operator LIKE @kw ESCAPE '\\'
+       OR added LIKE @kw ESCAPE '\\' OR removed LIKE @kw ESCAPE '\\'
+       OR added_subs LIKE @kw ESCAPE '\\' OR removed_subs LIKE @kw ESCAPE '\\')`;
+const dbInsLabourLog = db.prepare(
+  'INSERT INTO labour_logs (time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, operator, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+const dbPruneLabourLog = db.prepare(
+  'DELETE FROM labour_logs WHERE id <= (SELECT MAX(id) FROM labour_logs) - ?'
+);
+const dbSelLabourLogs = db.prepare(
+  `SELECT id, time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, operator, ip
+   FROM labour_logs ${LABOUR_LOG_FILTER_SQL} ORDER BY id DESC LIMIT @limit OFFSET @offset`
+);
+const dbCntLabourLogs = db.prepare(`SELECT COUNT(*) AS c FROM labour_logs ${LABOUR_LOG_FILTER_SQL}`);
+
+function safeJsonArray(text) {
+  try {
+    const v = JSON.parse(text);
+    return Array.isArray(v) ? v : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+let labourLogInsertCount = 0;
+// 写入一条劳动能力修改记录（保存成功后调用；失败只打日志，不影响保存结果）
+function recordLabourLog(req, entry) {
+  try {
+    dbInsLabourLog.run(
+      new Date().toISOString(),
+      String(entry.laborId || ''),
+      String(entry.personName || ''),
+      String(entry.workNo || ''),
+      String(entry.batchId || ''),
+      Number(entry.beforeCount) || 0,
+      Number(entry.afterCount) || 0,
+      JSON.stringify(entry.added || []),
+      JSON.stringify(entry.removed || []),
+      JSON.stringify(entry.addedSubs || []),
+      JSON.stringify(entry.removedSubs || []),
+      String(entry.operator || ''),
+      getClientIp(req)
+    );
+    labourLogInsertCount++;
+    if (labourLogInsertCount % 50 === 0) dbPruneLabourLog.run(MAX_LABOUR_LOGS);
+  } catch (err) {
+    console.error('[labour-log] 写入修改记录失败:', err.message);
+  }
+}
+
+// 劳动能力修改记录（鉴权；管理面板用，不受劳动能力功能开关影响）
+app.get('/api/labour/logs', requireAdmin, (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page) || 1);
+  const pageSize = Math.max(1, Math.min(200, parseInt(req.query.pageSize) || 20));
+  const keyword = String(req.query.keyword || '').trim();
+  const laborId = String(req.query.laborId || '').trim();
+  const params = {
+    laborId: laborId,
+    kw: keyword ? escapeLikeKeyword(keyword) : '',
+    limit: pageSize,
+    offset: (page - 1) * pageSize
+  };
+  try {
+    const total = dbCntLabourLogs.get(params).c;
+    const rows = dbSelLabourLogs.all(params).map(r => ({
+      id: r.id,
+      time: r.time,
+      laborId: r.labor_id,
+      personName: r.person_name,
+      workNo: r.work_no,
+      batchId: r.batch_id,
+      beforeCount: r.before_count,
+      afterCount: r.after_count,
+      added: safeJsonArray(r.added),
+      removed: safeJsonArray(r.removed),
+      addedSubs: safeJsonArray(r.added_subs),
+      removedSubs: safeJsonArray(r.removed_subs),
+      operator: r.operator,
+      ip: r.ip
+    }));
+    res.json({
+      success: true,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+      data: rows
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取劳动能力修改记录失败：' + err.message });
+  }
+});
+
 // ====== 劳动能力分组（姓名组 / 能力组 / 快速切换规则） ======
 // 功能开关：关闭后禁止调用劳动能力相关接口
 app.use('/api/labour', (req, res, next) => {
@@ -3635,6 +3733,19 @@ app.post('/api/labour/capacity/:laborId', requireLabourAccess, async (req, res) 
     return res.json({ success: false, message: result.message || '保存能力失败' });
   }
   const diff = diffCapacities(beforeList, capacities);
+  const personWorkNo = req.body ? String(req.body.workNo || '').trim() : '';
+  recordLabourLog(req, {
+    laborId: laborId,
+    personName: personName,
+    workNo: personWorkNo,
+    beforeCount: beforeList ? beforeList.length : 0,
+    afterCount: capacities.length,
+    added: diff ? diff.added : [],
+    removed: diff ? diff.removed : [],
+    addedSubs: diff ? diff.addedSubs : [],
+    removedSubs: diff ? diff.removedSubs : [],
+    operator: labourOperator(req)
+  });
   logAction(req, 'save_labour_capacities', 'labour', Object.assign({
     laborId: laborId,
     name: personName,
@@ -3653,6 +3764,7 @@ app.post('/api/labour/capacity-batch', requireLabourAccess, async (req, res) => 
 
   const results = [];
   const changes = [];
+  const batchId = 'B' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   for (let i = 0; i < items.length; i++) {
     const item = items[i] || {};
     const laborId = String(item.laborId || '').trim();
@@ -3672,12 +3784,27 @@ app.post('/api/labour/capacity-batch', requireLabourAccess, async (req, res) => 
       message: result.message || ''
     });
     if (saved) {
+      const diff = diffCapacities(beforeList, capacities) || {};
       changes.push(Object.assign({
         laborId: laborId,
         name: personName,
+        workNo: String(item.workNo || '').trim(),
         beforeCount: beforeList ? beforeList.length : undefined,
         afterCount: capacities.length
-      }, diffCapacities(beforeList, capacities) || {}));
+      }, diff));
+      recordLabourLog(req, {
+        laborId: laborId,
+        personName: personName,
+        workNo: String(item.workNo || '').trim(),
+        batchId: batchId,
+        beforeCount: beforeList ? beforeList.length : 0,
+        afterCount: capacities.length,
+        added: diff.added || [],
+        removed: diff.removed || [],
+        addedSubs: diff.addedSubs || [],
+        removedSubs: diff.removedSubs || [],
+        operator: labourOperator(req)
+      });
     }
     if (i < items.length - 1) {
       // 每人之间随机等待 800–1600ms，模拟人工操作节奏，降低上游限流风险
@@ -3852,6 +3979,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST   /api/labour/sub-capacities - 批量查询子能力（需本机授权，{codes[]}）`);
   console.log(`  POST   /api/labour/capacity/:laborId - 保存劳动能力（需本机授权，{capacities[]}）`);
   console.log(`  POST   /api/labour/capacity-batch - 批量保存劳动能力（需本机授权，{items:[{laborId,capacities}]}，最多 30 人）`);
+  console.log(`  GET    /api/labour/logs         - 劳动能力修改记录（鉴权，?page=&pageSize=&keyword=&laborId=）`);
   console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);
