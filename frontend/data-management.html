@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -70,7 +70,7 @@
 
             <!-- 功能开关 -->
             <div class="section">
-                <h3>功能开关 <span class="hint">关闭后首页隐藏对应入口，并禁止调用相关接口；补货 / 移库 / 流水查询还需在下方「授权管理」中对本机授权</span></h3>
+                <h3>功能开关 <span class="hint">关闭后首页隐藏对应入口，并禁止调用相关接口；补货 / 移库 / 流水查询 / 劳动能力还需在下方「授权管理」中对本机授权</span></h3>
                 <div class="info-row" style="gap:16px;flex-wrap:wrap;">
                     <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
                         <input type="checkbox" id="featureStockQuery" style="width:16px;height:16px;"> 库存查询
@@ -84,14 +84,17 @@
                     <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
                         <input type="checkbox" id="featureFlowQuery" style="width:16px;height:16px;"> 流水查询
                     </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
+                        <input type="checkbox" id="featureLabourQuery" style="width:16px;height:16px;"> 劳动能力
+                    </label>
                     <button class="btn-primary btn-sm" id="featureSaveBtn" style="margin-left:auto">保存开关</button>
                 </div>
                 <div class="hint" id="featureStatus" style="margin-top:8px;">加载中...</div>
             </div>
 
-            <!-- 授权管理（补货 / 移库 / 流水查询） -->
+            <!-- 授权管理（补货 / 移库 / 流水查询 / 劳动能力） -->
             <div class="section">
-                <h3>授权管理 <span class="hint">访客在首页点击「点击授权」获取四位识别码，在此授权后即可显示补货 / 移库 / 流水查询</span></h3>
+                <h3>授权管理 <span class="hint">访客在首页连续点击页头 5 次获取四位识别码，在此授权后即可显示补货 / 移库 / 流水查询 / 劳动能力</span></h3>
                 <div class="info-row">
                     <button class="btn-primary btn-sm" id="deviceAuthRefreshBtn">刷新列表</button>
                     <span class="hint" id="deviceAuthStatus" style="margin-left:auto;">加载中...</span>

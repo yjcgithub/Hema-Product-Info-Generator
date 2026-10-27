@@ -67,7 +67,7 @@ const STOCK_COOKIE_URL = process.env.UMS_STOCK_COOKIE_URL || '';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 10000;
 
-let cachedCookie = null;
+let cachedCookies = null; // [主账号 cookie, 备用账号 cookie]
 
 function fetchWithTimeout(url, options) {
   const controller = new AbortController();
@@ -76,42 +76,78 @@ function fetchWithTimeout(url, options) {
     .finally(() => clearTimeout(timer));
 }
 
-async function fetchCookie() {
+// 从 cookie 接口返回值里收集主/备 cookie（去重、去空）
+function collectCookies(data) {
+  const list = [];
+  [data && data.cookie, data && data.backup].forEach(function(value) {
+    const cookie = typeof value === 'string' ? value.trim() : '';
+    if (cookie && !list.includes(cookie)) list.push(cookie);
+  });
+  return list;
+}
+
+async function fetchCookies() {
   const res = await fetchWithTimeout(COOKIE_URL, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`cookie 接口 HTTP ${res.status}`);
   const data = await res.json();
-  const cookie = data && typeof data.cookie === 'string' ? data.cookie.trim() : '';
-  if (!cookie) throw new Error('cookie 接口未返回有效 cookie');
-  cachedCookie = cookie;
-  return cookie;
+  const list = collectCookies(data);
+  if (!list.length) throw new Error('cookie 接口未返回有效 cookie');
+  cachedCookies = list;
+  return list;
 }
 
-async function getCookie(force) {
-  if (!force && cachedCookie) return cachedCookie;
-  return fetchCookie();
+async function getCookies(force) {
+  if (!force && cachedCookies && cachedCookies.length) return cachedCookies;
+  return fetchCookies();
+}
+
+/**
+ * 主 → 备 cookie 依次尝试；一轮都失败后强制刷新 cookie 再试一轮。
+ * worker(cookie) 返回：
+ *   { done: true, result }                最终结果（成功，或不可换 cookie 的业务失败）
+ *   { done: false, reason, message }      本次 cookie 失败，换下一个
+ */
+async function withCookieFallback(getCookiesFn, worker) {
+  let last = { ok: false, reason: 'upstream', message: '盒马 UMS 查询失败' };
+  for (let round = 0; round < 2; round++) {
+    let cookies;
+    try {
+      cookies = await getCookiesFn(round > 0);
+    } catch (err) {
+      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
+    }
+    for (let i = 0; i < cookies.length; i++) {
+      const outcome = await worker(cookies[i]);
+      if (outcome && outcome.done) return outcome.result;
+      if (outcome) {
+        last = { ok: false, reason: outcome.reason || 'upstream', message: outcome.message || last.message };
+      }
+    }
+  }
+  return last;
 }
 
 // 库存接口 cookie 缓存（仅 UMS_STOCK_COOKIE_URL 方式使用）
-let cachedStockCookie = null;
+let cachedStockCookies = null;
 
 /**
- * 取库存接口的 cookie
+ * 取库存接口的 cookie 列表（主 → 备）
  * ① UMS_STOCK_COOKIE 明文（优先，直接返回，不缓存不刷新）
  * ② UMS_STOCK_COOKIE_URL 接口取（内存缓存，force 时重取）
  * ③ 两者都未配置 → 回退到商品接口的共用 cookie
  */
-async function getStockCookie(force) {
-  if (STOCK_COOKIE) return STOCK_COOKIE;
-  if (!STOCK_COOKIE_URL) return getCookie(force);
-  if (!force && cachedStockCookie) return cachedStockCookie;
+async function getStockCookies(force) {
+  if (STOCK_COOKIE) return [STOCK_COOKIE];
+  if (!STOCK_COOKIE_URL) return getCookies(force);
+  if (!force && cachedStockCookies && cachedStockCookies.length) return cachedStockCookies;
 
   const res = await fetchWithTimeout(STOCK_COOKIE_URL, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`库存 cookie 接口 HTTP ${res.status}`);
   const data = await res.json();
-  const cookie = String((data && data.cookie) || (data && data.backup) || '').trim();
-  if (!cookie) throw new Error('库存 cookie 接口未返回有效 cookie');
-  cachedStockCookie = cookie;
-  return cookie;
+  const list = collectCookies(data);
+  if (!list.length) throw new Error('库存 cookie 接口未返回有效 cookie');
+  cachedStockCookies = list;
+  return list;
 }
 
 // 追加查询参数；URL 里已带同名参数时不重复追加（方便直接把完整示例 URL 配进 UMS_STOCK_URL）
@@ -223,21 +259,12 @@ async function requestItems(searchValue) {
     return { ok: false, reason: 'invalid', message: '请输入商品条码、编码或名称' };
   }
 
-  let lastError = '盒马 UMS 查询失败';
-  // 首次用缓存 cookie，失败（含 cookie 失效）后强制刷新重试一次
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let cookie;
-    try {
-      cookie = await getCookie(attempt > 0);
-    } catch (err) {
-      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
-    }
+  // 固定参数（pageSize/searchType/...）+ 本次检索值；已配在 URL 里的同名参数会被覆盖
+  let url = ITEM_URL;
+  ITEM_FIXED_PARAMS.forEach(([k, v]) => { url = setParam(url, k, v); });
+  url = setParam(url, ITEM_PARAM, value);
 
-    // 固定参数（pageSize/searchType/...）+ 本次检索值；已配在 URL 里的同名参数会被覆盖
-    let url = ITEM_URL;
-    ITEM_FIXED_PARAMS.forEach(([k, v]) => { url = setParam(url, k, v); });
-    url = setParam(url, ITEM_PARAM, value);
-
+  return withCookieFallback(getCookies, async (cookie) => {
     let res;
     try {
       res = await fetchWithTimeout(url, {
@@ -248,8 +275,7 @@ async function requestItems(searchValue) {
         }
       });
     } catch (err) {
-      lastError = `请求盒马 UMS 失败：${err.message}`;
-      continue;
+      return { done: false, reason: 'upstream', message: `请求盒马 UMS 失败：${err.message}` };
     }
 
     const text = await res.text();
@@ -258,18 +284,20 @@ async function requestItems(searchValue) {
       data = JSON.parse(text);
     } catch (err) {
       // 返回 HTML 登录页说明 cookie 失效
-      cachedCookie = null;
-      lastError = '盒马 UMS 返回非 JSON（登录态可能已失效）';
-      continue;
+      cachedCookies = null;
+      return { done: false, reason: 'auth', message: '盒马 UMS 返回非 JSON（登录态可能已失效）' };
     }
 
     const list = extractSkuList(data);
     if (!list) {
       const okFlag = data && (data.success === true || Number(data.code) === 200);
-      if (okFlag) return { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' };
-      cachedCookie = null;
-      lastError = `盒马 UMS 返回结构未识别（keys=${Object.keys(data || {}).slice(0, 8).join(',')}）`;
-      continue;
+      if (okFlag) return { done: true, result: { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' } };
+      cachedCookies = null;
+      return {
+        done: false,
+        reason: 'upstream',
+        message: `盒马 UMS 返回结构未识别（keys=${Object.keys(data || {}).slice(0, 8).join(',')}）`
+      };
     }
 
     // 新门户接口不返回条码，这里只要求编码+名称；条码由 queryItem() 补齐
@@ -277,17 +305,18 @@ async function requestItems(searchValue) {
     if (items.length === 0) {
       if (list.length > 0) {
         return {
-          ok: false,
-          reason: 'upstream',
-          message: `盒马 UMS 返回 ${list.length} 条但字段未识别（keys=${Object.keys(list[0] || {}).slice(0, 10).join(',')}）`
+          done: true,
+          result: {
+            ok: false,
+            reason: 'upstream',
+            message: `盒马 UMS 返回 ${list.length} 条但字段未识别（keys=${Object.keys(list[0] || {}).slice(0, 10).join(',')}）`
+          }
         };
       }
-      return { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' };
+      return { done: true, result: { ok: false, reason: 'not_found', message: '盒马 UMS 未查询到该商品' } };
     }
-    return { ok: true, items };
-  }
-
-  return { ok: false, reason: 'upstream', message: lastError };
+    return { done: true, result: { ok: true, items } };
+  });
 }
 
 /**
@@ -299,36 +328,39 @@ async function requestItems(searchValue) {
 async function fetchBarcode(searchValue) {
   const value = String(searchValue == null ? '' : searchValue).trim();
   if (!value) return null;
-  let cookie;
+  let cookies;
   try {
-    cookie = await getCookie();
+    cookies = await getCookies();
   } catch (err) {
     return null;
   }
-  try {
-    const res = await fetchWithTimeout(`${BARCODE_URL}?searchValue=${encodeURIComponent(value)}`, {
-      headers: {
-        'Cookie': cookie,
-        'User-Agent': UA,
-        'Accept': 'application/json, text/plain, */*'
+  // 主 → 备依次尝试，任一可用即可
+  for (let i = 0; i < cookies.length; i++) {
+    try {
+      const res = await fetchWithTimeout(`${BARCODE_URL}?searchValue=${encodeURIComponent(value)}`, {
+        headers: {
+          'Cookie': cookies[i],
+          'User-Agent': UA,
+          'Accept': 'application/json, text/plain, */*'
+        }
+      });
+      const data = JSON.parse(await res.text());
+      const list = Array.isArray(data && data.info) ? data.info
+        : (Array.isArray(data && data.data) ? data.data : []);
+      for (let j = 0; j < list.length; j++) {
+        const raw = list[j] || {};
+        const barcode = String(raw.barcode || '').trim();
+        if (barcode) {
+          return {
+            barcode: barcode,
+            code: String(raw.code || '').trim(),
+            name: String(raw.name || '').trim()
+          };
+        }
       }
-    });
-    const data = JSON.parse(await res.text());
-    const list = Array.isArray(data && data.info) ? data.info
-      : (Array.isArray(data && data.data) ? data.data : []);
-    for (let i = 0; i < list.length; i++) {
-      const raw = list[i] || {};
-      const barcode = String(raw.barcode || '').trim();
-      if (barcode) {
-        return {
-          barcode: barcode,
-          code: String(raw.code || '').trim(),
-          name: String(raw.name || '').trim()
-        };
-      }
+    } catch (err) {
+      // 忽略：条码补全失败不影响主流程，换下一个 cookie
     }
-  } catch (err) {
-    // 忽略：条码补全失败不影响主流程
   }
   return null;
 }
@@ -380,7 +412,8 @@ async function searchItems(searchValue, limit) {
  * 查询盒马库存（fresh-board，只读）
  *
  * 接口：{UMS_STOCK_URL}?skuCode=<商品编码或条码>&warehouseCode=<UMS_STOCK_WAREHOUSE>&deptNo=<按部门名称映射>
- * 登录态：单列一套（UMS_STOCK_COOKIE / UMS_STOCK_COOKIE_URL，见 getStockCookie），
+ * 登录态：单列一套（UMS_STOCK_COOKIE / UMS_STOCK_COOKIE_URL，见 getStockCookies），
+ *         接口来源按「主 → 备」双 cookie 兜底（明文来源只有一条，无法切换）；
  *         未配置时回退商品接口的共用 cookie；失败清缓存刷新重试一次。
  * 失败语义：302 跳 portal.hemaos.com 或 401/403 → reason:'auth'。
  *
@@ -399,17 +432,7 @@ async function queryStock(searchValue, deptName) {
     'deptNo',
     resolveStockDeptNo(deptName)
   );
-  let lastError = '库存查询失败';
-  let lastReason = 'upstream';
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let cookie;
-    try {
-      cookie = await getStockCookie(attempt > 0);
-    } catch (err) {
-      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
-    }
-
+  return withCookieFallback(getStockCookies, async (cookie) => {
     let res;
     try {
       res = await fetchWithTimeout(url, {
@@ -423,25 +446,24 @@ async function queryStock(searchValue, deptName) {
         }
       });
     } catch (err) {
-      lastError = `请求库存接口失败：${err.message}`;
-      continue;
+      return { done: false, reason: 'upstream', message: `请求库存接口失败：${err.message}` };
     }
 
     // 登录态失效：302/303 跳 portal.hemaos.com，或直接 401/403
     if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
       const location = res.headers.get('location') || '';
-      lastReason = (res.status === 401 || res.status === 403 || /portal\.hemaos\.com/.test(location)) ? 'auth' : 'upstream';
-      lastError = lastReason === 'auth'
-        ? '库存接口未登录（登录态缺失或已过期）'
-        : `库存接口 HTTP ${res.status}`;
-      cachedCookie = null;      // 清缓存，重试时重新取 cookie
-      cachedStockCookie = null;
-      continue;
+      const authFail = res.status === 401 || res.status === 403 || /portal\.hemaos\.com/.test(location);
+      cachedCookies = null;      // 清缓存，重试时重新取 cookie
+      cachedStockCookies = null;
+      return {
+        done: false,
+        reason: authFail ? 'auth' : 'upstream',
+        message: authFail ? '库存接口未登录（登录态缺失或已过期）' : `库存接口 HTTP ${res.status}`
+      };
     }
 
     if (!res.ok) {
-      lastError = `库存接口 HTTP ${res.status}`;
-      continue;
+      return { done: false, reason: 'upstream', message: `库存接口 HTTP ${res.status}` };
     }
 
     const text = await res.text();
@@ -449,27 +471,30 @@ async function queryStock(searchValue, deptName) {
     try {
       data = JSON.parse(text);
     } catch (err) {
-      cachedCookie = null;
-      cachedStockCookie = null;
-      lastError = '库存接口返回非 JSON（登录态可能已失效）';
-      continue;
+      cachedCookies = null;
+      cachedStockCookies = null;
+      return { done: false, reason: 'auth', message: '库存接口返回非 JSON（登录态可能已失效）' };
     }
 
     // 业务失败：统一按上游异常返回 message（success=false / error 字段）
     if (data.success === false || data.error) {
-      cachedCookie = null;
-      cachedStockCookie = null;
-      lastError = data.message || data.errMsg || data.msg || '库存接口返回异常';
-      continue;
+      cachedCookies = null;
+      cachedStockCookies = null;
+      return {
+        done: false,
+        reason: 'upstream',
+        message: data.message || data.errMsg || data.msg || '库存接口返回异常'
+      };
     }
     if (data.code !== undefined && Number(data.code) !== 200 && Number(data.code) !== 0) {
-      lastError = data.message || data.msg || `库存接口返回异常（code=${data.code}）`;
-      continue;
+      return {
+        done: false,
+        reason: 'upstream',
+        message: data.message || data.msg || `库存接口返回异常（code=${data.code}）`
+      };
     }
-    return { ok: true, stock: data };
-  }
-
-  return { ok: false, reason: lastReason, message: lastError };
+    return { done: true, result: { ok: true, stock: data } };
+  });
 }
 
 /**
@@ -506,17 +531,9 @@ async function queryReplenish(opts) {
   const pageSize = Math.max(1, Math.min(200, parseInt(options.pageSize, 10) || 50));
   const pageIndex = Math.max(1, parseInt(options.pageIndex, 10) || 1);
 
-  // 单次上游请求（含 cookie 失效重试一次）
+  // 单次上游请求（主 → 备 cookie 兜底，一轮都失败后刷新重试）
   async function postOnce(detailStatuses, task) {
-    let lastError = '补货查询失败';
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let cookie;
-      try {
-        cookie = await getCookie(attempt > 0);
-      } catch (err) {
-        return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
-      }
-
+    return withCookieFallback(getCookies, async (cookie) => {
       const headers = {
         'accept': 'application/json, text/plain, */*',
         'content-type': 'application/json;charset=UTF-8',
@@ -547,13 +564,11 @@ async function queryReplenish(opts) {
           body: JSON.stringify(payload)
         });
       } catch (err) {
-        lastError = `请求补货接口失败：${err.message}`;
-        continue;
+        return { done: false, reason: 'upstream', message: `请求补货接口失败：${err.message}` };
       }
 
       if (!res.ok) {
-        lastError = `补货接口 HTTP ${res.status}`;
-        continue;
+        return { done: false, reason: 'upstream', message: `补货接口 HTTP ${res.status}` };
       }
 
       const text = await res.text();
@@ -561,19 +576,17 @@ async function queryReplenish(opts) {
       try {
         data = JSON.parse(text);
       } catch (err) {
-        cachedCookie = null;
-        lastError = '补货接口返回非 JSON（登录态可能已失效）';
-        continue;
+        cachedCookies = null;
+        return { done: false, reason: 'auth', message: '补货接口返回非 JSON（登录态可能已失效）' };
       }
 
       if (data.success === false) {
-        return { ok: false, reason: 'upstream', message: data.message || data.errMsg || '补货接口返回异常' };
+        return { done: true, result: { ok: false, reason: 'upstream', message: data.message || data.errMsg || '补货接口返回异常' } };
       }
       const d = data.data || {};
       const items = Array.isArray(d.dataList) ? d.dataList : [];
-      return { ok: true, items: items, total: Number(d.totalCount) || items.length };
-    }
-    return { ok: false, reason: 'upstream', message: lastError };
+      return { done: true, result: { ok: true, items: items, total: Number(d.totalCount) || items.length } };
+    });
   }
 
   // 操作状态与任务状态（已下发）在接口中是不同的筛选维度，需分别查询后合并
@@ -643,15 +656,7 @@ async function queryMoveRecords(opts) {
   const query = params.map(p => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1])).join('&');
   const url = MOVE_URL + (MOVE_URL.includes('?') ? '&' : '?') + query;
 
-  let lastError = '移库查询失败';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let cookie;
-    try {
-      cookie = await getCookie(attempt > 0);
-    } catch (err) {
-      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
-    }
-
+  return withCookieFallback(getCookies, async (cookie) => {
     const headers = {
       'accept': 'application/json, text/plain, */*',
       'Cookie': cookie,
@@ -666,18 +671,15 @@ async function queryMoveRecords(opts) {
     try {
       res = await fetchWithTimeout(url, { headers: headers, redirect: 'manual' });
     } catch (err) {
-      lastError = `请求移库接口失败：${err.message}`;
-      continue;
+      return { done: false, reason: 'upstream', message: `请求移库接口失败：${err.message}` };
     }
 
     if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
-      cachedCookie = null;
-      lastError = '移库接口未登录（登录态缺失或已过期）';
-      continue;
+      cachedCookies = null;
+      return { done: false, reason: 'auth', message: '移库接口未登录（登录态缺失或已过期）' };
     }
     if (!res.ok) {
-      lastError = `移库接口 HTTP ${res.status}`;
-      continue;
+      return { done: false, reason: 'upstream', message: `移库接口 HTTP ${res.status}` };
     }
 
     const text = await res.text();
@@ -685,22 +687,22 @@ async function queryMoveRecords(opts) {
     try {
       data = JSON.parse(text);
     } catch (err) {
-      cachedCookie = null;
-      lastError = '移库接口返回非 JSON（登录态可能已失效）';
-      continue;
+      cachedCookies = null;
+      return { done: false, reason: 'auth', message: '移库接口返回非 JSON（登录态可能已失效）' };
     }
     if (data.success === false || (data.code !== undefined && String(data.code) !== '200')) {
-      return { ok: false, reason: 'upstream', message: data.message || data.msg || '移库接口返回异常' };
+      return { done: true, result: { ok: false, reason: 'upstream', message: data.message || data.msg || '移库接口返回异常' } };
     }
     return {
-      ok: true,
-      items: Array.isArray(data.data) ? data.data : [],
-      pageNo: pageNo,
-      pageSize: pageSize
+      done: true,
+      result: {
+        ok: true,
+        items: Array.isArray(data.data) ? data.data : [],
+        pageNo: pageNo,
+        pageSize: pageSize
+      }
     };
-  }
-
-  return { ok: false, reason: 'upstream', message: lastError };
+  });
 }
 
 /**
@@ -759,16 +761,7 @@ async function queryFlowRecords(opts) {
     '?spiId=wdk-dsl-spi&spiVersion=1.0.0&method=asynRun&bundleId=wdk-dsl-spi_wdk_ums_metrics' +
     '&paramTypes=com.wdk.olap.dsl.api.RequestParam&params=' + encodeURIComponent(JSON.stringify(requestParam));
 
-  let lastError = '流水查询失败';
-  outer:
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let cookie;
-    try {
-      cookie = await getCookie(attempt > 0);
-    } catch (err) {
-      return { ok: false, reason: 'cookie', message: `获取 cookie 失败：${err.message}` };
-    }
-
+  return withCookieFallback(getCookies, async (cookie) => {
     const headers = {
       'accept': 'application/json, text/plain, */*',
       'Cookie': cookie,
@@ -784,23 +777,23 @@ async function queryFlowRecords(opts) {
     try {
       const r = await fetchWithTimeout(runUrl, { headers: headers, redirect: 'manual' });
       if ([301, 302, 303, 307, 308, 401, 403].includes(r.status)) {
-        cachedCookie = null;
-        lastError = '流水接口未登录（登录态缺失或已过期）';
-        continue;
+        cachedCookies = null;
+        return { done: false, reason: 'auth', message: '流水接口未登录（登录态缺失或已过期）' };
       }
       if (!r.ok) {
-        lastError = `流水接口 HTTP ${r.status}`;
-        continue;
+        return { done: false, reason: 'upstream', message: `流水接口 HTTP ${r.status}` };
       }
       const data = await r.json();
       if (!data.success || typeof data.result !== 'string') {
-        return { ok: false, reason: 'upstream', message: data.errorMsg || data.message || '流水查询启动失败' };
+        return {
+          done: true,
+          result: { ok: false, reason: 'upstream', message: data.errorMsg || data.message || '流水查询启动失败' }
+        };
       }
       taskId = data.result;
     } catch (err) {
-      cachedCookie = null;
-      lastError = '流水接口返回非 JSON（登录态可能已失效）';
-      continue;
+      cachedCookies = null;
+      return { done: false, reason: 'auth', message: '流水接口返回非 JSON（登录态可能已失效）' };
     }
 
     // ② 轮询异步结果（最多 8 次，间隔 600ms）
@@ -813,40 +806,41 @@ async function queryFlowRecords(opts) {
       try {
         const r = await fetchWithTimeout(pollUrl, { headers: headers, redirect: 'manual' });
         if ([301, 302, 303, 307, 308, 401, 403].includes(r.status)) {
-          cachedCookie = null;
-          lastError = '流水接口未登录（登录态缺失或已过期）';
-          continue outer;
+          cachedCookies = null;
+          return { done: false, reason: 'auth', message: '流水接口未登录（登录态缺失或已过期）' };
         }
         if (!r.ok) {
-          lastError = `流水接口 HTTP ${r.status}`;
-          break;
+          return { done: false, reason: 'upstream', message: `流水接口 HTTP ${r.status}` };
         }
         data = await r.json();
       } catch (err) {
-        lastError = '流水接口返回非 JSON（登录态可能已失效）';
-        break;
+        return { done: false, reason: 'auth', message: '流水接口返回非 JSON（登录态可能已失效）' };
       }
       if (!data.success) {
-        return { ok: false, reason: 'upstream', message: data.errorMsg || data.message || '流水查询失败' };
+        return {
+          done: true,
+          result: { ok: false, reason: 'upstream', message: data.errorMsg || data.message || '流水查询失败' }
+        };
       }
       const result = data.result || {};
       const sqlResult = result.resultMap && result.resultMap.sqlScript && result.resultMap.sqlScript.result;
       if (sqlResult) {
         return {
-          ok: true,
-          items: Array.isArray(sqlResult.queryResult) ? sqlResult.queryResult : [],
-          total: Number(sqlResult.totalCount) || 0,
-          pageNo: pageNo,
-          pageSize: pageSize
+          done: true,
+          result: {
+            ok: true,
+            items: Array.isArray(sqlResult.queryResult) ? sqlResult.queryResult : [],
+            total: Number(sqlResult.totalCount) || 0,
+            pageNo: pageNo,
+            pageSize: pageSize
+          }
         };
       }
       // status=running 或结果尚未生成，稍后重试
       await new Promise(resolve => setTimeout(resolve, 600));
     }
-    return { ok: false, reason: 'timeout', message: '流水查询超时，请稍后重试' };
-  }
-
-  return { ok: false, reason: 'upstream', message: lastError };
+    return { done: true, result: { ok: false, reason: 'timeout', message: '流水查询超时，请稍后重试' } };
+  });
 }
 
 module.exports = { queryItem, searchItems, queryStock, queryReplenish, queryMoveRecords, queryFlowRecords, getDeptNameByCode };

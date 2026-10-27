@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -2220,7 +2220,8 @@ const FEATURE_META_KEYS = {
   stockQuery: 'feature:stock_query',
   replenishQuery: 'feature:replenish_query',
   moveQuery: 'feature:move_query',
-  flowQuery: 'feature:flow_query'
+  flowQuery: 'feature:flow_query',
+  labourQuery: 'feature:labour_query'
 };
 
 function getFeatureFlags() {
@@ -2228,7 +2229,8 @@ function getFeatureFlags() {
     stockQuery: getMeta(FEATURE_META_KEYS.stockQuery, '1') !== '0',
     replenishQuery: getMeta(FEATURE_META_KEYS.replenishQuery, '1') !== '0',
     moveQuery: getMeta(FEATURE_META_KEYS.moveQuery, '1') !== '0',
-    flowQuery: getMeta(FEATURE_META_KEYS.flowQuery, '1') !== '0'
+    flowQuery: getMeta(FEATURE_META_KEYS.flowQuery, '1') !== '0',
+    labourQuery: getMeta(FEATURE_META_KEYS.labourQuery, '1') !== '0'
   };
 }
 
@@ -2251,6 +2253,9 @@ app.put('/api/features', requireAdmin, (req, res) => {
   }
   if (typeof body.flowQuery === 'boolean') {
     setMeta(FEATURE_META_KEYS.flowQuery, body.flowQuery ? '1' : '0');
+  }
+  if (typeof body.labourQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.labourQuery, body.labourQuery ? '1' : '0');
   }
   const flags = getFeatureFlags();
   logAction(req, 'update_features', 'settings', flags);
@@ -3337,6 +3342,13 @@ function requireLabourAccess(req, res, next) {
 }
 
 // ====== 劳动能力分组（姓名组 / 能力组 / 快速切换规则） ======
+// 功能开关：关闭后禁止调用劳动能力相关接口
+app.use('/api/labour', (req, res, next) => {
+  if (!getFeatureFlags().labourQuery) {
+    return res.status(403).json({ success: false, message: '劳动能力功能已关闭' });
+  }
+  next();
+});
 const LABOUR_GROUP_TYPES = ['name', 'cap', 'switch'];
 const LABOUR_GROUP_DEFAULTS = {
   cap: [
@@ -3557,7 +3569,57 @@ function normalizeCapacityList(list) {
   }).filter(Boolean);
 }
 
-// 保存某人能力：POST /api/labour/capacity/:laborId {capacities:[...]}
+// 对比保存前后的能力，得到增删明细（before 缺失时返回 null，不臆造差异）
+function diffCapacities(beforeList, afterList) {
+  if (!Array.isArray(beforeList)) return null;
+  const indexList = list => {
+    const map = new Map();
+    (Array.isArray(list) ? list : []).forEach(c => {
+      const code = String(c && c.code || '').trim();
+      if (!code) return;
+      const subs = new Map();
+      (Array.isArray(c.subCapacities) ? c.subCapacities : []).forEach(s => {
+        const subCode = String(s && s.code || '').trim();
+        if (subCode) subs.set(subCode, String(s.name || subCode));
+      });
+      map.set(code, { name: String(c.name || code), subs: subs });
+    });
+    return map;
+  };
+  const before = indexList(beforeList);
+  const after = indexList(afterList);
+  const added = [];
+  const removed = [];
+  const addedSubs = [];
+  const removedSubs = [];
+
+  after.forEach((item, code) => {
+    const prev = before.get(code);
+    if (!prev) {
+      added.push(item.name + '(' + code + ')');
+      return;
+    }
+    item.subs.forEach((subName, subCode) => {
+      if (!prev.subs.has(subCode)) addedSubs.push(item.name + '(' + code + ')/' + subName + '(' + subCode + ')');
+    });
+    prev.subs.forEach((subName, subCode) => {
+      if (!item.subs.has(subCode)) removedSubs.push(prev.name + '(' + code + ')/' + subName + '(' + subCode + ')');
+    });
+  });
+  before.forEach((item, code) => {
+    if (!after.has(code)) removed.push(item.name + '(' + code + ')');
+  });
+  return { added, removed, addedSubs, removedSubs };
+}
+
+// 操作人标识：授权设备记录识别码与备注，管理员令牌记为 admin
+function labourOperator(req) {
+  const device = req.deviceAuth;
+  if (!device) return 'admin';
+  return '#' + device.code + (device.remark ? ' ' + device.remark : '');
+}
+
+// 保存某人能力：POST /api/labour/capacity/:laborId {capacities:[...], name?, before?}
 app.post('/api/labour/capacity/:laborId', requireLabourAccess, async (req, res) => {
   const laborId = String(req.params.laborId || '').trim();
   const list = req.body && Array.isArray(req.body.capacities) ? req.body.capacities : null;
@@ -3566,11 +3628,20 @@ app.post('/api/labour/capacity/:laborId', requireLabourAccess, async (req, res) 
   if (umsRateLimited(req, res, 'labour-save')) return;
 
   const capacities = normalizeCapacityList(list);
+  const beforeList = req.body && Array.isArray(req.body.before) ? normalizeCapacityList(req.body.before) : null;
+  const personName = req.body ? String(req.body.name || '').trim() : '';
   const result = await labour.saveCapacities(laborId, capacities);
   if (!result.ok || !result.saved) {
     return res.json({ success: false, message: result.message || '保存能力失败' });
   }
-  logAction(req, 'save_labour_capacities', 'labour', { laborId: laborId, count: capacities.length });
+  const diff = diffCapacities(beforeList, capacities);
+  logAction(req, 'save_labour_capacities', 'labour', Object.assign({
+    laborId: laborId,
+    name: personName,
+    beforeCount: beforeList ? beforeList.length : undefined,
+    afterCount: capacities.length,
+    operator: labourOperator(req)
+  }, diff || {}));
   res.json({ success: true, count: capacities.length });
 });
 
@@ -3581,21 +3652,33 @@ app.post('/api/labour/capacity-batch', requireLabourAccess, async (req, res) => 
   if (items.length > 30) return res.status(400).json({ success: false, message: '一次最多保存 30 人' });
 
   const results = [];
+  const changes = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i] || {};
     const laborId = String(item.laborId || '').trim();
     const capacities = normalizeCapacityList(item.capacities);
+    const beforeList = Array.isArray(item.before) ? normalizeCapacityList(item.before) : null;
+    const personName = String(item.name || '').trim();
     if (!laborId) {
       results.push({ laborId: '', success: false, message: '缺少 laborId' });
       continue;
     }
     const result = await labour.saveCapacities(laborId, capacities);
+    const saved = !!(result.ok && result.saved);
     results.push({
       laborId: laborId,
-      success: !!(result.ok && result.saved),
+      success: saved,
       count: capacities.length,
       message: result.message || ''
     });
+    if (saved) {
+      changes.push(Object.assign({
+        laborId: laborId,
+        name: personName,
+        beforeCount: beforeList ? beforeList.length : undefined,
+        afterCount: capacities.length
+      }, diffCapacities(beforeList, capacities) || {}));
+    }
     if (i < items.length - 1) {
       // 每人之间随机等待 800–1600ms，模拟人工操作节奏，降低上游限流风险
       const delay = 800 + Math.floor(Math.random() * 801);
@@ -3603,7 +3686,12 @@ app.post('/api/labour/capacity-batch', requireLabourAccess, async (req, res) => 
     }
   }
   const okCount = results.filter(r => r.success).length;
-  logAction(req, 'save_labour_capacities_batch', 'labour', { count: results.length, ok: okCount });
+  logAction(req, 'save_labour_capacities_batch', 'labour', {
+    count: results.length,
+    ok: okCount,
+    operator: labourOperator(req),
+    changes: changes
+  });
   res.json({ success: true, ok: okCount, total: results.length, results: results });
 });
 
@@ -3714,8 +3802,8 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  鉴权头: X-Admin-Token（推荐）或 X-Admin-Password（兼容）`);
   console.log('');
   console.log('【功能开关】');
-  console.log(`  GET     /api/features         - 获取功能开关（公开，{stockQuery,replenishQuery,moveQuery,flowQuery}）`);
-  console.log(`  PUT     /api/features         - 设置功能开关 {stockQuery,replenishQuery,moveQuery,flowQuery}（鉴权）`);
+  console.log(`  GET     /api/features         - 获取功能开关（公开，{stockQuery,replenishQuery,moveQuery,flowQuery,labourQuery}）`);
+  console.log(`  PUT     /api/features         - 设置功能开关 {stockQuery,replenishQuery,moveQuery,flowQuery,labourQuery}（鉴权）`);
   console.log('');
   console.log('【本机授权（补货 / 移库 / 流水查询）】');
   console.log(`  POST    /api/device-auth/claim    - 申请/获取本机四位识别码（公开，{deviceId}）`);

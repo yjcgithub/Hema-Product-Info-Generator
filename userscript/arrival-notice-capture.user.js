@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Hema 商品信息捕获器
 // @namespace    http://tampermonkey.net/
-// @version      1.1.0
+// @version      1.1.1
 // @description  拦截 queryArrivalNoticeDetailNew.json 请求，自动提取 id 和完整路径（参照 fetch-arrival-notice.user.js 实现）
 // @author       You
 // @match        *://*/*
+// @connect      *
 // @run-at       document-start
 // @grant        GM_notification
 // @grant        GM_setClipboard
@@ -3092,7 +3093,11 @@ T = 自检
     try {
       const pos = GM_getValue('an_panel_pos', null);
       if (pos && typeof pos === 'object' && pos.left != null && pos.top != null) {
-        panel.style.left = pos.left + 'px'; panel.style.top = pos.top + 'px';
+        const maxLeft = Math.max(0, window.innerWidth - panel.offsetWidth);
+        const maxTop = Math.max(0, window.innerHeight - 48);
+        const left = Math.min(Math.max(0, Number(pos.left) || 0), maxLeft);
+        const top = Math.min(Math.max(0, Number(pos.top) || 0), maxTop);
+        panel.style.left = left + 'px'; panel.style.top = top + 'px';
         panel.style.right = 'auto';
       }
       if (GM_getValue('an_panel_min', false)) {
@@ -3652,7 +3657,7 @@ T = 自检
   }
 
   // ========== 样式（紧凑布局 + 折叠区块 + mini 模式） ==========
-  GM_addStyle(`
+  const PANEL_CSS = `
     #arrival-notice-capture-panel {
       position: fixed; top: 16px; right: 16px;
       width: 400px; max-height: 78vh;
@@ -3871,7 +3876,23 @@ T = 自检
     }
     #arrival-notice-capture-panel ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     #arrival-notice-capture-panel ::-webkit-scrollbar-track { background: transparent; }
-  `);
+  `;
+
+  // 注入样式：优先 GM_addStyle，失败或不可用时回退到 <style>，避免因样式注入异常导致脚本整体中断
+  (function injectPanelStyle() {
+    try {
+      if (typeof GM_addStyle === 'function') {
+        GM_addStyle(PANEL_CSS);
+        return;
+      }
+    } catch (_) {}
+    try {
+      const style = document.createElement('style');
+      style.id = 'arrival-notice-capture-style';
+      style.textContent = PANEL_CSS;
+      (document.head || document.documentElement).appendChild(style);
+    } catch (_) {}
+  })();
 
   // ========== 启动 ==========
   // 全局单例锁：防止 Tampermonkey 多次注入 / 某些框架再次触发，导致出现两个面板

@@ -1268,7 +1268,13 @@ function applySwitchRuleToGroup(id) {
                 const next = applyRuleToCapacities(person.capacities || [], rule);
                 nextByLaborId[person.laborId] = next;
                 peopleByLaborId[person.laborId] = person;
-                items.push({ laborId: person.laborId, capacities: capacitiesToPayload(next) });
+                items.push({
+                    laborId: person.laborId,
+                    name: person.name || '',
+                    capacities: capacitiesToPayload(next),
+                    // 供后端记录「新增/移除」明细
+                    before: capacitiesToPayload(person.capacities || [])
+                });
             });
             return sendCapacityBatch(items).then(function(results) {
                 let ok = 0;
@@ -1663,7 +1669,12 @@ function saveCapacities() {
     dom.editorMsg.textContent = '';
     apiFetch('/labour/capacity/' + encodeURIComponent(state.editing.laborId), {
         method: 'POST',
-        body: { capacities: payload }
+        body: {
+            capacities: payload,
+            name: state.editing.name || '',
+            // 供后端记录「新增/移除」明细
+            before: capacitiesToPayload(state.editing.capacities || [])
+        }
     })
         .then(function(data) {
             if (!data.success) throw new Error(data.message || '保存失败');

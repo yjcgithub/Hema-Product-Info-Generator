@@ -3,7 +3,7 @@ const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
 // 功能开关（由 /api/features 加载，默认开启；关闭后首页隐藏对应入口）
-let featureFlags = { stockQuery: true, replenishQuery: true, moveQuery: true, flowQuery: true };
+let featureFlags = { stockQuery: true, replenishQuery: true, moveQuery: true, flowQuery: true, labourQuery: true };
 
 function loadFeatureFlags() {
     fetch(API_BASE + '/features')
@@ -14,6 +14,7 @@ function loadFeatureFlags() {
             featureFlags.replenishQuery = res.data.replenishQuery !== false;
             featureFlags.moveQuery = res.data.moveQuery !== false;
             featureFlags.flowQuery = res.data.flowQuery !== false;
+            featureFlags.labourQuery = res.data.labourQuery !== false;
             if (!featureFlags.stockQuery && dom.stockQueryBtn) {
                 dom.stockQueryBtn.style.display = 'none';
                 dom.stockQueryBtn.onclick = null;
@@ -106,9 +107,9 @@ function updateDeviceAuthUI() {
     if (dom.deviceAuthBadge) {
         dom.deviceAuthBadge.style.display = deviceAuth.authorized ? '' : 'none';
     }
-    // 劳动能力入口仅在本机授权后显示
+    // 劳动能力入口：本机授权且功能开关开启时显示
     if (dom.labourNavLink) {
-        dom.labourNavLink.style.display = deviceAuth.authorized ? '' : 'none';
+        dom.labourNavLink.style.display = (deviceAuth.authorized && featureFlags.labourQuery) ? '' : 'none';
     }
     const hasProduct = !!(lastGenContext && lastGenContext.result && lastGenContext.result.product);
     // 授权状态变化后，按当前商品刷新三个查询按钮

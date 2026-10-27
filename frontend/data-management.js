@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -134,6 +134,7 @@ const dom = {
     featureReplenishQuery: document.getElementById('featureReplenishQuery'),
     featureMoveQuery: document.getElementById('featureMoveQuery'),
     featureFlowQuery: document.getElementById('featureFlowQuery'),
+    featureLabourQuery: document.getElementById('featureLabourQuery'),
     featureSaveBtn: document.getElementById('featureSaveBtn'),
     featureStatus: document.getElementById('featureStatus'),
     deviceAuthRefreshBtn: document.getElementById('deviceAuthRefreshBtn'),
@@ -1829,11 +1830,13 @@ function loadFeatureSettings() {
         dom.featureReplenishQuery.checked = flags.replenishQuery !== false;
         if (dom.featureMoveQuery) dom.featureMoveQuery.checked = flags.moveQuery !== false;
         if (dom.featureFlowQuery) dom.featureFlowQuery.checked = flags.flowQuery !== false;
+        if (dom.featureLabourQuery) dom.featureLabourQuery.checked = flags.labourQuery !== false;
         if (dom.featureStatus) {
             dom.featureStatus.textContent = '当前：库存查询' + (flags.stockQuery !== false ? '开启' : '关闭') +
                 '，补货查询' + (flags.replenishQuery !== false ? '开启' : '关闭') +
                 '，移库查询' + (flags.moveQuery !== false ? '开启' : '关闭') +
-                '，流水查询' + (flags.flowQuery !== false ? '开启' : '关闭');
+                '，流水查询' + (flags.flowQuery !== false ? '开启' : '关闭') +
+                '，劳动能力' + (flags.labourQuery !== false ? '开启' : '关闭');
         }
     }).catch(() => {
         if (dom.featureStatus) dom.featureStatus.textContent = '开关状态加载失败';
@@ -1845,7 +1848,8 @@ function saveFeatureSettings() {
         stockQuery: !!(dom.featureStockQuery && dom.featureStockQuery.checked),
         replenishQuery: !!(dom.featureReplenishQuery && dom.featureReplenishQuery.checked),
         moveQuery: !!(dom.featureMoveQuery && dom.featureMoveQuery.checked),
-        flowQuery: !!(dom.featureFlowQuery && dom.featureFlowQuery.checked)
+        flowQuery: !!(dom.featureFlowQuery && dom.featureFlowQuery.checked),
+        labourQuery: !!(dom.featureLabourQuery && dom.featureLabourQuery.checked)
     };
     if (dom.featureSaveBtn) dom.featureSaveBtn.disabled = true;
     apiFetch('/features', { method: 'PUT', body, auth: true })

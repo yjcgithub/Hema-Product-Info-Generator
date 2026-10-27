@@ -1166,6 +1166,56 @@ function renderLogType(rec) {
 }
 
 // ====== 渲染日志详情 ======
+// 劳动能力操作日志：人员、能力增删、操作设备
+function labourLogDetailHtml(detail) {
+    var MAX_ITEMS = 12;
+    function joinList(list) {
+        var arr = Array.isArray(list) ? list.map(function(x) { return String(x); }) : [];
+        if (!arr.length) return '';
+        var shown = arr.slice(0, MAX_ITEMS).join('、');
+        return shown + (arr.length > MAX_ITEMS ? ' 等 ' + arr.length + ' 项' : '');
+    }
+    var lines = [];
+    var rows = Array.isArray(detail.changes) ? detail.changes : [detail];
+    rows.forEach(function(row) {
+        var parts = [];
+        if (row.name) parts.push(row.name + (row.laborId ? '（' + row.laborId + '）' : ''));
+        else if (row.laborId) parts.push(row.laborId);
+        if (row.beforeCount !== undefined && row.afterCount !== undefined) {
+            parts.push('能力 ' + row.beforeCount + ' → ' + row.afterCount);
+        } else if (row.afterCount !== undefined) {
+            parts.push('能力 ' + row.afterCount + ' 项');
+        } else if (row.count !== undefined) {
+            parts.push('能力 ' + row.count + ' 项');
+        }
+        var added = joinList(row.added);
+        var removed = joinList(row.removed);
+        var addedSubs = joinList(row.addedSubs);
+        var removedSubs = joinList(row.removedSubs);
+        if (added) parts.push('新增: ' + added);
+        if (removed) parts.push('移除: ' + removed);
+        if (addedSubs) parts.push('二级新增: ' + addedSubs);
+        if (removedSubs) parts.push('二级移除: ' + removedSubs);
+        if ((row.added || row.removed || row.addedSubs || row.removedSubs) &&
+            !added && !removed && !addedSubs && !removedSubs) {
+            parts.push('能力未变化');
+        }
+        if (parts.length) lines.push(parts.join(' | '));
+    });
+    var html = '';
+    if (detail.changes && detail.count !== undefined) {
+        html += '<br><span style="color:#6b7280;font-size:12px;">成功 ' + Number(detail.ok) + ' / ' + Number(detail.count) + ' 人</span>';
+    }
+    if (lines.length) {
+        html += '<br><span style="color:#6b7280;font-size:12px;line-height:1.7;">' +
+            lines.map(function(line) { return escapeHtml(line); }).join('<br>') + '</span>';
+    }
+    if (detail.operator) {
+        html += '<br><span style="color:#9ca3af;font-size:12px;">操作设备: ' + escapeHtml(detail.operator) + '</span>';
+    }
+    return html;
+}
+
 function renderLogDetail(rec) {
     if (!rec) return '-';
 
@@ -1197,7 +1247,9 @@ function renderLogDetail(rec) {
             'delete': '删除',
             'import': '导入',
             'reset_stats': '重置统计',
-            'restore_snapshot': '恢复快照'
+            'restore_snapshot': '恢复快照',
+            'save_labour_capacities': '保存劳动能力',
+            'save_labour_capacities_batch': '批量保存劳动能力'
         };
         var actionLabel = actionMap[rec.action] || rec.action || '-';
         var targetLabel = rec.target || '-';
@@ -1205,6 +1257,12 @@ function renderLogDetail(rec) {
         var html = '<div class="log-detail">';
         html += '<span class="log-action-tag">' + escapeHtml(actionLabel) + '</span>';
         html += '<span class="log-target-tag">' + escapeHtml(targetLabel) + '</span>';
+
+        if (rec.target === 'labour' && rec.detail && typeof rec.detail === 'object') {
+            html += labourLogDetailHtml(rec.detail);
+            html += '</div>';
+            return html;
+        }
 
         if (rec.detail) {
             var detailStr = '';
