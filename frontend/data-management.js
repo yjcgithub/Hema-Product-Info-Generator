@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -1482,12 +1482,14 @@ function renderLabourLogs(list, totalPages) {
         if (r.removed && r.removed.length) lines.push('移除：' + r.removed.join('、'));
         if (r.addedSubs && r.addedSubs.length) lines.push('二级新增：' + r.addedSubs.join('、'));
         if (r.removedSubs && r.removedSubs.length) lines.push('二级移除：' + r.removedSubs.join('、'));
+        if (r.levelChanges && r.levelChanges.length) lines.push('等级能力：' + r.levelChanges.join('；'));
         const detail = lines.length ? escapeHtml(lines.join('\n')).replace(/\n/g, '<br>') : '能力未变化';
+        const countText = (r.beforeCount || r.afterCount) ? ((r.beforeCount || 0) + ' → ' + (r.afterCount || 0)) : '—';
         return '<tr>' +
             '<td>' + escapeHtml(formatIsoTime(r.time)) + '</td>' +
             '<td>' + escapeHtml(who) + '</td>' +
             '<td>' + escapeHtml(r.workNo || '-') + '</td>' +
-            '<td>' + (r.beforeCount || 0) + ' → ' + (r.afterCount || 0) + '</td>' +
+            '<td>' + countText + '</td>' +
             '<td>' + detail + '</td>' +
             '<td>' + escapeHtml(r.operator || '-') + '</td>' +
             '</tr>';

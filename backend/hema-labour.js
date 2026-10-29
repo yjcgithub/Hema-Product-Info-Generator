@@ -4,8 +4,10 @@
  * 上游：
  *   POST {LABOUR_BASE}/laborBasic/queryByCondition         按姓名分页查询人员及能力
  *   GET  {LABOUR_BASE}/laborCapacity/getAllConfigs         一级能力配置（仅 canConfig=true）
+ *   GET  {LABOUR_BASE}/laborCapacity/getAllLevelConfigs    等级能力配置（如「边拣边播组包上限」可选值）
  *   POST {LABOUR_BASE}/laborCapacity/getSubCapacityByParent 批量查询子能力（body 为父能力 code 数组）
  *   POST {LABOUR_BASE}/laborCapacity/saveCapacities/:laborId 保存某人能力
+ *   POST {LABOUR_BASE}/laborCapacity/saveLevelCapacities/:laborId 保存某人等级能力
  *
  * 登录态：与商品接口共用 cookie 接口（含 WDKSESSID / WDK_SECRET / WDK_UA）；
  *        接口同时返回主账号 cookie 与 backup 备用账号 cookie，
@@ -22,6 +24,7 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedCookies = null; // [主账号 cookie, 备用账号 cookie]
 let configsCache = { at: 0, items: null };
+let levelConfigsCache = { at: 0, items: null };
 const subCapacityCache = new Map(); // parentCode -> { at, items }
 // 按姓名查询的短时缓存：姓名组批量查询时避免重复打上游
 const personCache = new Map(); // name -> { at, items }
@@ -192,7 +195,25 @@ async function queryLabours(opts) {
         isStrategyAreaInExtras: s.isStrategyAreaInExtras,
         umsPartitionId: s.umsPartitionId == null ? null : s.umsPartitionId
       }))
-    }))
+    })),
+    // 等级能力（如「边拣边播组包上限」= 3单）：value 为当前选中项
+    levelCapacities: (Array.isArray(it.levelCapacities) ? it.levelCapacities : []).map(l => ({
+      code: l.code || '',
+      name: l.name || '',
+      canDelete: l.canDelete === 1 || l.canDelete === true,
+      value: l.value ? {
+        value: l.value.value == null ? '' : String(l.value.value),
+        name: l.value.name == null ? '' : String(l.value.name)
+      } : null,
+      suggestValue: l.suggestValue == null ? '' : String(l.suggestValue)
+    })).filter(l => l.code),
+    levelCapacitySelectLists: (Array.isArray(it.levelCapacitySelectLists) ? it.levelCapacitySelectLists : []).map(g => ({
+      code: g.code || '',
+      valueList: (Array.isArray(g.valueList) ? g.valueList : []).map(v => ({
+        value: v.value == null ? '' : String(v.value),
+        name: v.name == null ? '' : String(v.name)
+      }))
+    })).filter(g => g.code)
   })).filter(it => String(it.workStatus || '').toUpperCase() !== 'INACTIVE');
 
   return {
@@ -228,6 +249,36 @@ async function getAllConfigs(force) {
     remark: it.remark || ''
   }));
   configsCache = { at: Date.now(), items: items };
+  return { ok: true, items: items, cached: false };
+}
+
+/**
+ * 等级能力配置（如「边拣边播组包上限」的可选值），10 分钟内复用缓存
+ */
+async function getAllLevelConfigs(force) {
+  if (!force && levelConfigsCache.items && Date.now() - levelConfigsCache.at < CACHE_TTL_MS) {
+    return { ok: true, items: levelConfigsCache.items, cached: true };
+  }
+  const result = await request('/laborCapacity/getAllLevelConfigs', 'GET');
+  if (!result.ok) return result;
+  const list = result.data && Array.isArray(result.data.data) ? result.data.data : [];
+  const items = list.map(it => {
+    const seen = {};
+    const valueList = [];
+    (Array.isArray(it.valueList) ? it.valueList : []).forEach(v => {
+      const raw = v && v.value;
+      const value = raw == null ? '' : String(raw);
+      if (!value || seen[value]) return;
+      seen[value] = true;
+      valueList.push({ value: value, name: String((v && v.name) || value) });
+    });
+    return {
+      code: String(it.code || ''),
+      name: String(it.name || it.code || ''),
+      valueList: valueList
+    };
+  }).filter(it => it.code);
+  levelConfigsCache = { at: Date.now(), items: items };
   return { ok: true, items: items, cached: false };
 }
 
@@ -288,6 +339,43 @@ async function saveCapacities(laborId, capacities) {
 }
 
 /**
+ * 保存某人的等级能力（如「边拣边播组包上限」）
+ * @param {string} laborId
+ * @param {Array<{code:string,name?:string,value:{name:string,value:string}}>} items
+ */
+async function saveLevelCapacities(laborId, items) {
+  const id = String(laborId || '').trim();
+  if (!id) return { ok: false, reason: 'invalid', message: '缺少 laborId' };
+  if (!Array.isArray(items) || !items.length) {
+    return { ok: false, reason: 'invalid', message: '等级能力数据格式错误' };
+  }
+  const payload = items.map(it => {
+    const code = String((it && it.code) || '').trim();
+    const value = (it && it.value) || {};
+    const raw = value.value;
+    return {
+      code: code,
+      name: String((it && it.name) || code),
+      value: {
+        name: String(value.name || raw || ''),
+        value: raw == null ? '' : String(raw)
+      }
+    };
+  }).filter(it => it.code && it.value.value !== '');
+  if (!payload.length) return { ok: false, reason: 'invalid', message: '等级能力数据格式错误' };
+
+  const result = await request('/laborCapacity/saveLevelCapacities/' + encodeURIComponent(id), 'POST', payload);
+  if (!result.ok) return result;
+  const data = result.data || {};
+  return {
+    ok: true,
+    success: data.success !== false,
+    saved: data.success !== false && data.data !== false,
+    message: data.message || data.msgInfo || ''
+  };
+}
+
+/**
  * 按姓名组批量查询人员：逐个姓名串行查询（上游只支持 nameLike），
  * 命中同名优先，未命中同名时退回模糊结果；按 laborId 去重。
  * @param {string[]} names
@@ -339,4 +427,4 @@ async function queryByNames(names) {
   return { ok: true, items: items, missing: missing, errors: errors };
 }
 
-module.exports = { queryLabours, queryByNames, getAllConfigs, getSubCapacities, saveCapacities };
+module.exports = { queryLabours, queryByNames, getAllConfigs, getAllLevelConfigs, getSubCapacities, saveCapacities, saveLevelCapacities };

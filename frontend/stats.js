@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
 const dom = {
     refreshBtn: document.getElementById('refreshBtn'),
     resetBtn: document.getElementById('resetBtn'),
@@ -1192,12 +1192,14 @@ function labourLogDetailHtml(detail) {
         var removed = joinList(row.removed);
         var addedSubs = joinList(row.addedSubs);
         var removedSubs = joinList(row.removedSubs);
+        var levelChanges = Array.isArray(row.levelChanges) ? row.levelChanges.map(function(x) { return String(x); }).join('；') : '';
         if (added) parts.push('新增: ' + added);
         if (removed) parts.push('移除: ' + removed);
         if (addedSubs) parts.push('二级新增: ' + addedSubs);
         if (removedSubs) parts.push('二级移除: ' + removedSubs);
-        if ((row.added || row.removed || row.addedSubs || row.removedSubs) &&
-            !added && !removed && !addedSubs && !removedSubs) {
+        if (levelChanges) parts.push('等级能力: ' + levelChanges);
+        if ((row.added || row.removed || row.addedSubs || row.removedSubs || row.levelChanges) &&
+            !added && !removed && !addedSubs && !removedSubs && !levelChanges) {
             parts.push('能力未变化');
         }
         if (parts.length) lines.push(parts.join(' | '));

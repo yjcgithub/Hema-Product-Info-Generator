@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS labour_logs (
   removed      TEXT NOT NULL DEFAULT '[]',
   added_subs   TEXT NOT NULL DEFAULT '[]',
   removed_subs TEXT NOT NULL DEFAULT '[]',
+  level_changes TEXT NOT NULL DEFAULT '[]',
   operator     TEXT NOT NULL DEFAULT '',
   ip           TEXT NOT NULL DEFAULT ''
 );
@@ -168,6 +169,15 @@ CREATE INDEX IF NOT EXISTS idx_query_logs_type_id ON query_logs(type, id);
   if (!cols.includes('device_remark')) {
     db.exec("ALTER TABLE query_logs ADD COLUMN device_remark TEXT NOT NULL DEFAULT ''");
     console.log('[db] query_logs 表已新增 device_remark 列');
+  }
+}
+
+// 迁移：老库的 labour_logs 表补 level_changes 列（等级能力变更明细）
+{
+  const cols = db.pragma('table_info(labour_logs)').map(c => c.name);
+  if (!cols.includes('level_changes')) {
+    db.exec("ALTER TABLE labour_logs ADD COLUMN level_changes TEXT NOT NULL DEFAULT '[]'");
+    console.log('[db] labour_logs 表已新增 level_changes 列');
   }
 }
 

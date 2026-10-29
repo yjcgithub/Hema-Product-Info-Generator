@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -3348,15 +3348,16 @@ const LABOUR_LOG_FILTER_SQL =
      AND (@kw = '' OR person_name LIKE @kw ESCAPE '\\' OR work_no LIKE @kw ESCAPE '\\'
        OR labor_id LIKE @kw ESCAPE '\\' OR operator LIKE @kw ESCAPE '\\'
        OR added LIKE @kw ESCAPE '\\' OR removed LIKE @kw ESCAPE '\\'
-       OR added_subs LIKE @kw ESCAPE '\\' OR removed_subs LIKE @kw ESCAPE '\\')`;
+       OR added_subs LIKE @kw ESCAPE '\\' OR removed_subs LIKE @kw ESCAPE '\\'
+       OR level_changes LIKE @kw ESCAPE '\\')`;
 const dbInsLabourLog = db.prepare(
-  'INSERT INTO labour_logs (time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, operator, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  'INSERT INTO labour_logs (time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, level_changes, operator, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 const dbPruneLabourLog = db.prepare(
   'DELETE FROM labour_logs WHERE id <= (SELECT MAX(id) FROM labour_logs) - ?'
 );
 const dbSelLabourLogs = db.prepare(
-  `SELECT id, time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, operator, ip
+  `SELECT id, time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, level_changes, operator, ip
    FROM labour_logs ${LABOUR_LOG_FILTER_SQL} ORDER BY id DESC LIMIT @limit OFFSET @offset`
 );
 const dbCntLabourLogs = db.prepare(`SELECT COUNT(*) AS c FROM labour_logs ${LABOUR_LOG_FILTER_SQL}`);
@@ -3386,6 +3387,7 @@ function recordLabourLog(req, entry) {
       JSON.stringify(entry.removed || []),
       JSON.stringify(entry.addedSubs || []),
       JSON.stringify(entry.removedSubs || []),
+      JSON.stringify(entry.levelChanges || []),
       String(entry.operator || ''),
       getClientIp(req)
     );
@@ -3423,6 +3425,7 @@ app.get('/api/labour/logs', requireAdmin, (req, res) => {
       removed: safeJsonArray(r.removed),
       addedSubs: safeJsonArray(r.added_subs),
       removedSubs: safeJsonArray(r.removed_subs),
+      levelChanges: safeJsonArray(r.level_changes),
       operator: r.operator,
       ip: r.ip
     }));
@@ -3640,6 +3643,69 @@ app.post('/api/labour/sub-capacities', requireLabourAccess, async (req, res) => 
   res.json({ success: true, map: result.map });
 });
 
+// 等级能力配置：GET /api/labour/level-configs
+app.get('/api/labour/level-configs', requireLabourAccess, async (req, res) => {
+  if (umsRateLimited(req, res, 'labour-level-config')) return;
+  const result = await labour.getAllLevelConfigs(req.query.refresh === '1');
+  if (!result.ok) return res.json({ success: false, message: result.message || '获取等级能力配置失败' });
+  res.json({ success: true, items: result.items, cached: !!result.cached });
+});
+
+// 保存等级能力：POST /api/labour/level-capacity/:laborId
+// body: { levelCapacities:[{code,value:{name,value}}], name?, workNo?, capacityCount?, beforeLevelCapacities?[] }
+app.post('/api/labour/level-capacity/:laborId', requireLabourAccess, async (req, res) => {
+  const laborId = String(req.params.laborId || '').trim();
+  const list = req.body && Array.isArray(req.body.levelCapacities) ? req.body.levelCapacities : null;
+  if (!laborId) return res.status(400).json({ success: false, message: '缺少 laborId' });
+  if (!list || !list.length) return res.status(400).json({ success: false, message: '等级能力数据格式错误' });
+  if (umsRateLimited(req, res, 'labour-level-save')) return;
+
+  // 上游要求 name 为配置标题（如「边拣边播组包上限」），从配置里补齐
+  const configs = await labour.getAllLevelConfigs();
+  const nameMap = {};
+  if (configs.ok) configs.items.forEach(it => { nameMap[it.code] = it.name; });
+
+  const items = list.map(it => {
+    const code = String(it && it.code || '').trim();
+    const value = (it && it.value) || {};
+    const raw = value.value;
+    return {
+      code: code,
+      name: String((it && it.name) || nameMap[code] || ''),
+      value: { name: String(value.name || raw || ''), value: raw == null ? '' : String(raw) }
+    };
+  }).filter(it => it.code && it.value.value !== '');
+  if (!items.length) return res.status(400).json({ success: false, message: '等级能力数据格式错误' });
+
+  const result = await labour.saveLevelCapacities(laborId, items);
+  if (!result.ok || !result.saved) {
+    return res.json({ success: false, message: result.message || '保存等级能力失败' });
+  }
+
+  const personName = req.body ? String(req.body.name || '').trim() : '';
+  const personWorkNo = req.body ? String(req.body.workNo || '').trim() : '';
+  const capacityCount = Number(req.body && req.body.capacityCount) || 0;
+  const before = req.body && Array.isArray(req.body.beforeLevelCapacities) ? req.body.beforeLevelCapacities : null;
+  const levelChanges = diffLevelCapacities(before, items, nameMap);
+  recordLabourLog(req, {
+    laborId: laborId,
+    personName: personName,
+    workNo: personWorkNo,
+    beforeCount: capacityCount,
+    afterCount: capacityCount,
+    levelChanges: levelChanges,
+    operator: labourOperator(req)
+  });
+  logAction(req, 'save_labour_level_capacities', 'labour', {
+    laborId: laborId,
+    name: personName,
+    count: items.length,
+    changes: levelChanges,
+    operator: labourOperator(req)
+  });
+  res.json({ success: true, count: items.length });
+});
+
 // 按上游 saveCapacities 的字段格式整理（label/value → name/code 由前端完成）
 function normalizeCapacityList(list) {
   return (Array.isArray(list) ? list : []).map(c => {
@@ -3708,6 +3774,34 @@ function diffCapacities(beforeList, afterList) {
     if (!after.has(code)) removed.push(item.name + '(' + code + ')');
   });
   return { added, removed, addedSubs, removedSubs };
+}
+
+// 对比等级能力（如「边拣边播组包上限」）的取值变化，返回可读文案数组
+function diffLevelCapacities(beforeList, afterList, nameMap) {
+  if (!Array.isArray(beforeList)) return [];
+  const toMap = list => {
+    const map = new Map();
+    (Array.isArray(list) ? list : []).forEach(it => {
+      const code = String(it && it.code || '').trim();
+      if (!code) return;
+      const value = it.value || {};
+      map.set(code, {
+        label: String(value.name || value.value || ''),
+        value: value.value == null ? '' : String(value.value)
+      });
+    });
+    return map;
+  };
+  const before = toMap(beforeList);
+  const after = toMap(afterList);
+  const changes = [];
+  after.forEach((item, code) => {
+    const prev = before.get(code);
+    if (prev && prev.value === item.value) return;
+    const title = (nameMap && nameMap[code]) || code;
+    changes.push(title + ': ' + (prev && prev.label ? prev.label : '未设置') + ' → ' + (item.label || item.value));
+  });
+  return changes;
 }
 
 // 操作人标识：授权设备记录识别码与备注，管理员令牌记为 admin
@@ -3977,6 +4071,8 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST   /api/labour/group-query   - 姓名组批量查询（需本机授权，{names[]}，最多 30 人）`);
   console.log(`  GET    /api/labour/configs       - 一级能力配置（需本机授权，服务端缓存 10 分钟）`);
   console.log(`  POST   /api/labour/sub-capacities - 批量查询子能力（需本机授权，{codes[]}）`);
+  console.log(`  GET    /api/labour/level-configs - 等级能力配置（需本机授权，如「边拣边播组包上限」可选值）`);
+  console.log(`  POST   /api/labour/level-capacity/:laborId - 保存等级能力（需本机授权，{levelCapacities:[{code,value:{name,value}}]}）`);
   console.log(`  POST   /api/labour/capacity/:laborId - 保存劳动能力（需本机授权，{capacities[]}）`);
   console.log(`  POST   /api/labour/capacity-batch - 批量保存劳动能力（需本机授权，{items:[{laborId,capacities}]}，最多 30 人）`);
   console.log(`  GET    /api/labour/logs         - 劳动能力修改记录（鉴权，?page=&pageSize=&keyword=&laborId=）`);

@@ -19,6 +19,8 @@ const state = {
     subOptions: {},         // code -> 子能力数组
     subFetched: {},         // code -> true 表示已从上游拉取过完整子能力列表
     filter: '',
+    levelConfigs: [],        // 等级能力配置（如「边拣边播组包上限」可选值）
+    levelSelected: {},       // code -> { value, name }（编辑中的选择）
     groupMode: false,       // true = 当前列表来自姓名组批量查询（不分页）
     activeGroupName: ''     // 当前查询的姓名组
 };
@@ -42,6 +44,8 @@ const dom = {
     capFilter: document.getElementById('capFilter'),
     capStats: document.getElementById('capStats'),
     capList: document.getElementById('capList'),
+    levelCapWrap: document.getElementById('levelCapWrap'),
+    levelCapList: document.getElementById('levelCapList'),
     editorMsg: document.getElementById('editorMsg'),
     saveBtn: document.getElementById('saveBtn'),
     cancelBtn: document.getElementById('cancelBtn'),
@@ -1366,6 +1370,17 @@ function openEditor(person) {
     dom.editor.style.display = '';
     renderCapList();
 
+    // 等级能力：按人员当前值初始化选择，配置未加载时先拉取
+    state.levelSelected = {};
+    (person.levelCapacities || []).forEach(function(l) {
+        if (!l.code) return;
+        state.levelSelected[l.code] = l.value
+            ? { value: String(l.value.value == null ? '' : l.value.value), name: l.value.name || '' }
+            : null;
+    });
+    renderLevelCaps();
+    if (!state.levelConfigs.length) loadLevelConfigs();
+
     // 预先批量加载已有能力的子能力选项（一次请求）
     const codes = (person.capacities || [])
         .filter(function(c) { return c.allowSubCapacity === true; })
@@ -1389,7 +1404,8 @@ const COMMON_CAP_CODES = [
     'expiry_inspection',         // 效期巡检5.0
     'loop_inventory_event',      // 循环盘点
     'cycle_count',               // 周期盘点
-    'reserve'                    // 预留
+    'reserve',                   // 预留
+    'pack'                       // 打包
 ];
 const COMMON_CAP_ORDER = {};
 COMMON_CAP_CODES.forEach(function(code, idx) { COMMON_CAP_ORDER[code] = idx; });
@@ -1435,6 +1451,17 @@ function capItemHtml(c) {
         '</div>';
 }
 
+// 分区内排序：已勾选（已打开）的能力排前面，其余保持原顺序
+function sortCheckedFirst(arr) {
+    const checked = [];
+    const unchecked = [];
+    arr.forEach(function(c) {
+        if (Object.prototype.hasOwnProperty.call(state.selected, c.code)) checked.push(c);
+        else unchecked.push(c);
+    });
+    return checked.concat(unchecked);
+}
+
 function renderCapList() {
     const keyword = state.filter.trim().toLowerCase();
     const list = state.catalog.filter(function(c) {
@@ -1463,7 +1490,7 @@ function renderCapList() {
     let html = '';
     if (common.length) {
         html += '<div class="cap-section-title">常用能力<span>预设 ' + common.length + ' 项</span></div>' +
-            common.map(capItemHtml).join('');
+            sortCheckedFirst(common).map(capItemHtml).join('');
     }
 
     const groupUsed = {};
@@ -1478,7 +1505,7 @@ function renderCapList() {
         });
         if (members.length) {
             html += '<div class="cap-section-title">' + escapeHtml(group.name) +
-                '<span>' + members.length + ' 项</span></div>' + members.map(capItemHtml).join('');
+                '<span>' + members.length + ' 项</span></div>' + sortCheckedFirst(members).map(capItemHtml).join('');
         }
     });
 
@@ -1486,7 +1513,7 @@ function renderCapList() {
     const othersTitle = keyword ? '匹配结果' : (html ? '其他能力' : '全部能力');
     if (others.length) {
         html += '<div class="cap-section-title">' + othersTitle +
-            '<span>' + others.length + ' 项</span></div>' + others.map(capItemHtml).join('');
+            '<span>' + others.length + ' 项</span></div>' + sortCheckedFirst(others).map(capItemHtml).join('');
     }
 
     dom.capList.innerHTML = html;
@@ -1655,6 +1682,79 @@ function buildSavePayload() {
     return payload;
 }
 
+// ====== 等级能力（如「边拣边播组包上限」） ======
+function loadLevelConfigs(force) {
+    apiFetch('/labour/level-configs' + (force ? '?refresh=1' : ''))
+        .then(function(data) {
+            if (!data.success) throw new Error(data.message || '获取等级能力配置失败');
+            state.levelConfigs = data.items || [];
+            if (state.editing) renderLevelCaps();
+        })
+        .catch(function(err) {
+            if (dom.editorMsg) {
+                dom.editorMsg.textContent = '等级能力配置加载失败：' + (err.message || '未知错误');
+                dom.editorMsg.className = 'msg error';
+            }
+        });
+}
+
+function renderLevelCaps() {
+    if (!dom.levelCapWrap || !dom.levelCapList) return;
+    const configs = state.levelConfigs || [];
+    if (!configs.length) {
+        dom.levelCapWrap.style.display = 'none';
+        dom.levelCapList.innerHTML = '';
+        return;
+    }
+    dom.levelCapWrap.style.display = '';
+    dom.levelCapList.innerHTML = configs.map(function(cfg) {
+        const sel = state.levelSelected[cfg.code];
+        const options = ['<option value="">未设置</option>'].concat((cfg.valueList || []).map(function(v) {
+            const selected = sel && String(sel.value) === String(v.value) ? ' selected' : '';
+            return '<option value="' + escapeHtml(v.value) + '"' + selected + '>' + escapeHtml(v.name) + '</option>';
+        }));
+        return '<div class="level-cap-row">' +
+            '<label class="level-cap-name">' + escapeHtml(cfg.name) + '</label>' +
+            '<select class="level-cap-select" data-level-code="' + escapeHtml(cfg.code) + '">' + options.join('') + '</select>' +
+            '</div>';
+    }).join('');
+}
+
+// 只提交有变化的等级能力项
+function buildLevelPayload() {
+    const before = {};
+    ((state.editing && state.editing.levelCapacities) || []).forEach(function(l) {
+        if (!l.code) return;
+        before[l.code] = l.value ? String(l.value.value) : '';
+    });
+    const payload = [];
+    (state.levelConfigs || []).forEach(function(cfg) {
+        const sel = state.levelSelected[cfg.code];
+        const value = sel && sel.value != null ? String(sel.value) : '';
+        if (!value) return;
+        if (String(before[cfg.code] || '') === value) return;
+        payload.push({ code: cfg.code, value: { name: sel.name || value, value: value } });
+    });
+    return payload;
+}
+
+// 保存成功后把新选择同步到当前人员对象
+function applyLevelSelection() {
+    if (!state.editing) return;
+    const map = {};
+    (state.editing.levelCapacities || []).forEach(function(l) { if (l.code) map[l.code] = l; });
+    (state.levelConfigs || []).forEach(function(cfg) {
+        const sel = state.levelSelected[cfg.code];
+        if (!sel || sel.value == null || sel.value === '') return;
+        map[cfg.code] = {
+            code: cfg.code,
+            name: sel.name || '',
+            value: { value: String(sel.value), name: sel.name || '' }
+        };
+    });
+    state.editing.levelCapacities = Object.keys(map).map(function(k) { return map[k]; });
+}
+
 function saveCapacities() {
     if (!state.editing) return;
     let payload;
@@ -1668,6 +1768,7 @@ function saveCapacities() {
     dom.saveBtn.disabled = true;
     dom.saveBtn.textContent = '保存中...';
     dom.editorMsg.textContent = '';
+    const levelPayload = buildLevelPayload();
     apiFetch('/labour/capacity/' + encodeURIComponent(state.editing.laborId), {
         method: 'POST',
         body: {
@@ -1698,12 +1799,32 @@ function saveCapacities() {
                 state.editing.locationCode ? '门店 ' + state.editing.locationCode : '',
                 '当前 ' + state.editing.capacities.length + ' 项能力'
             ].filter(Boolean).join(' · ');
+            if (!levelPayload.length) return null;
+            // 等级能力走独立接口，只提交有变化的项
+            return apiFetch('/labour/level-capacity/' + encodeURIComponent(state.editing.laborId), {
+                method: 'POST',
+                body: {
+                    levelCapacities: levelPayload,
+                    name: state.editing.name || '',
+                    workNo: state.editing.workNo || '',
+                    capacityCount: payload.length,
+                    beforeLevelCapacities: state.editing.levelCapacities || []
+                }
+            })
+                .then(function(ld) {
+                    if (!ld.success) throw new Error('劳动能力已保存，等级能力保存失败：' + (ld.message || '未知错误'));
+                    applyLevelSelection();
+                    return null;
+                });
+        })
+        .then(function() {
             dom.editorMsg.textContent = '保存成功';
             dom.editorMsg.className = 'msg success';
             showToast('劳动能力已保存', 'success');
         })
         .catch(function(err) {
-            dom.editorMsg.textContent = '保存失败：' + (err.message || '未知错误');
+            const msg = err.message || '未知错误';
+            dom.editorMsg.textContent = msg.indexOf('已保存') >= 0 ? msg : '保存失败：' + msg;
             dom.editorMsg.className = 'msg error';
         })
         .finally(function() {
@@ -1714,6 +1835,21 @@ function saveCapacities() {
 
 // ====== 事件绑定 ======
 function bindEvents() {
+    // 等级能力下拉选择
+    if (dom.levelCapList) {
+        dom.levelCapList.addEventListener('change', function(e) {
+            const select = e.target.closest('select[data-level-code]');
+            if (!select) return;
+            const code = select.getAttribute('data-level-code');
+            if (!select.value) {
+                state.levelSelected[code] = null;
+                return;
+            }
+            const cfg = (state.levelConfigs || []).find(function(c) { return c.code === code; });
+            const opt = cfg ? (cfg.valueList || []).find(function(v) { return String(v.value) === select.value; }) : null;
+            state.levelSelected[code] = { value: select.value, name: opt ? opt.name : select.value };
+        });
+    }
     dom.searchBtn.addEventListener('click', function() { searchPeople(true); });
     dom.nameInput.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); searchPeople(true); }
