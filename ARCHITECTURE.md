@@ -57,7 +57,7 @@ Hema-Product-Info-Generator/
 │   ├── weight-barcode.html/.js      # 重量条码页（散称商品，products-s）
 │   ├── time-barcode.html/.js        # 时间条码页（普通商品，products）
 │   ├── zcode.html / zcode.js        # 折扣码（Z 码）生成页（仅管理员）
-│   ├── data-management.html/.js/.css# 数据管理后台（含公告管理、黑名单）
+│   ├── data-management.html/.js/.css# 数据管理后台（含公告管理、黑名单、功能开关、本机授权、劳动能力修改记录）
 │   ├── stats.html / stats.js / stats.css   # 使用量看板
 │   ├── labour.html / labour.js / labour.css # 劳动能力查询/修改（管理员）
 │   ├── api-debug.html / api-debug.js / api-debug.css  # API 调试（不加载 common.js）
@@ -110,7 +110,7 @@ Hema-Product-Info-Generator/
 | weight-barcode.html | weight-barcode.js | products-s | 免 | 扫码可拆 13 位重量码 |
 | time-barcode.html | time-barcode.js | products | 免 | 日期/随机码默认生成 |
 | zcode.html | zcode.js | products（商品名查询） | **必须** | 独立折扣码表单工具；无扫码 |
-| data-management.html | data-management.js | products / products-s | **必须** | 纵向 section：列表/导入/黑名单/公告/导出/快照 |
+| data-management.html | data-management.js | products / products-s | **必须** | 纵向 section：列表/导入/黑名单/公告/导出/快照/功能开关/授权管理/UMS 补录记录/劳动能力修改记录 |
 | stats.html | stats.js | /api/stats 等 | 看板公开，记录/日志/折扣码入口需登录 | 60s 自动刷新 |
 | labour.html | labour.js | /api/labour/* | **需本机授权**（无需管理员登录） | 按姓名查询人员、勾选/保存劳动能力 |
 | api-debug.html | api-debug.js | — | 管理页进入 | **不加载 common.js**；无版本/公告机制 |
@@ -185,8 +185,8 @@ Hema-Product-Info-Generator/
 | POST | `/api/auth/logout` | — | 登出 |
 | GET | `/api/auth/session` | — | 会话查询 |
 | POST | `/api/auth/verify` | ✓ | 口令/会话校验（兼容旧版） |
-| GET | `/api/features` | — | 功能开关状态 `{stockQuery, replenishQuery, moveQuery, flowQuery}`（meta 持久化，默认开启） |
-| PUT | `/api/features` | ✓ | 保存功能开关 `{stockQuery, replenishQuery, moveQuery, flowQuery}`；关闭后对应查询接口返回 403 |
+| GET | `/api/features` | — | 功能开关状态 `{stockQuery, replenishQuery, moveQuery, flowQuery, labourQuery}`（meta 持久化，默认开启） |
+| PUT | `/api/features` | ✓ | 保存功能开关 `{stockQuery, replenishQuery, moveQuery, flowQuery, labourQuery}`；关闭后对应查询接口返回 403 |
 | POST | `/api/device-auth/claim` | — | 申请/获取本机四位识别码 `{deviceId}`（重复调用返回同一个码） |
 | GET | `/api/device-auth/status` | — | 查询本机授权状态 `?deviceId=`（首页每 3 秒轮询） |
 | GET | `/api/device-auth/list` | ✓ | 授权列表（识别码 / 状态 / 备注 / 申请时间 / IP） |
@@ -242,18 +242,22 @@ Hema-Product-Info-Generator/
 | GET | `/api/labour/query` | `labour-query` | `?name=&pageNo=&pageSize=`，按姓名模糊查询人员及能力 |
 | GET | `/api/labour/groups` | — | 分组列表（姓名组 / 能力组 / 快速切换规则，首次启动自动初始化默认能力组与切换规则） |
 | POST | `/api/labour/groups` | — | 新增分组 `{type:name\|cap\|switch, name, data}` |
-| PUT | `/api/labour/groups/:id` | — | 修改分组 `{name, data}`（类型不可改） |
+| PUT | `/api/labour/groups/:id` | — | 修改分组 `{name, data}`（类型不可改；`data` 可含等级能力 `levels`） |
+| POST | `/api/labour/groups/reorder` | — | 分组排序 `{type:'switch', ids:[...]}`，事务内按数组顺序重写 `sort`（快速切换选项上移/下移） |
 | DELETE | `/api/labour/groups/:id` | — | 删除分组 |
 | POST | `/api/labour/group-query` | `labour-group` | `{names:[...]}` 姓名组批量查询（最多 30 人，串行 + 3 分钟姓名缓存） |
 | GET | `/api/labour/configs` | `labour-config` | 一级能力配置（缓存 10 分钟，`?refresh=1` 强制刷新） |
 | POST | `/api/labour/sub-capacities` | `labour-sub` | `{codes:[...]}` 批量查询子能力 |
 | POST | `/api/labour/capacity/:laborId` | `labour-save` | `{capacities:[...]}` 保存某人能力 |
 | POST | `/api/labour/capacity-batch` | — | `{items:[{laborId,capacities}]}` 批量保存（≤30 人，串行 + 每人随机 800–1600ms 间隔；姓名组快速切换使用） |
+| GET | `/api/labour/level-configs` | `labour-level-config` | 等级能力配置（如「边拣边播组包上限」+ `valueList`，缓存 10 分钟，`?refresh=1` 强制刷新） |
+| POST | `/api/labour/level-capacity/:laborId` | `labour-level-save` | `{levelCapacities:[{code,value:{name,value}}]}` 保存等级能力，服务端按配置补齐 `name` |
+| GET | `/api/labour/logs` | ✓（管理员） | 劳动能力修改记录分页，`?page=&pageSize=&keyword=&laborId=`，含能力增删与等级变更明细 |
 
 ### 5.3 数据与写一致性
 
 - **持久化层**：`db.js` 打开 `backend/data.db`（可用 `DB_FILE` 换库，便于测试隔离），启动即 `journal_mode=WAL` + `synchronous=NORMAL` 并幂等建表；导出 `db / getMeta / setMeta`。
-- **表结构**（八张业务表 + 一张 meta）：
+- **表结构**（九张业务表 + 一张 meta）：
 
   | 表 | 主键 | 说明 |
   |---|---|---|
@@ -264,7 +268,8 @@ Hema-Product-Info-Generator/
   | `ums_records` | 自增 `id` | 盒马 UMS 补录记录（`status` = success/failed），仅追加不清理，见 §5.8 |
   | `query_logs` | 自增 `id` | 库存/补货/移库/流水查询明细（`type` = stock/replenish/move/flow，含 `device_code` / `device_remark`），每 50 次写入后裁剪到最近 5000 条；重置对应统计项时按类型清空 |
   | `device_auth` | `device_id` | 本机授权（`code` 唯一四位识别码、`remark`、`status` 0/1、`ip`、申请/授权时间），见 §5.8 |
-  | `labour_groups` | 自增 `id` | 劳动能力分组（`type` = name/cap/switch，`data` 为 JSON：姓名组 `{names,members}`、能力组 `{codes,subs}`、快速切换 `{on,off,onSubs,offSubs}`），见 §5.9 |
+  | `labour_groups` | 自增 `id` | 劳动能力分组（`type` = name/cap/switch，`data` 为 JSON：姓名组 `{names,members}`、能力组 `{codes,subs,levels}`、快速切换 `{on,off,onSubs,offSubs,levels}`；`sort` 控制快速切换选项顺序），见 §5.9 |
+  | `labour_logs` | 自增 `id` | 劳动能力修改记录（`before_count/after_count`、`added/removed/added_subs/removed_subs`、`level_changes` 均存 JSON，含 `operator` / `ip` / `batch_id`），上限 5000，见 §5.9 |
   | `meta` | `k` | 键值：各 store 的 `lastUpdated`、`barcodeRecords:total` 等 |
 
 - **写路径**：所有业务写操作直接调用 better-sqlite3 预编译语句**同步落库**（`db.transaction()` 包裹批量或全量替换），**不再有防抖写文件**；改内存索引与写库在同一段同步代码内完成，因此响应返回时数据已持久化。
@@ -337,12 +342,15 @@ Hema-Product-Info-Generator/
   - `GET /laborCapacity/getAllConfigs` → `{success,data:[{code,name,source,prodType,allowSubCap,groupCode,taskType,remark,canConfig}]}`，实测 99 项、其中 98 项 `canConfig:true`；模块内只保留 `canConfig === true` 的项并输出 `{code,name,allowSubCap}`（`allowSubCap` 兼容 `1 / true`）。
   - `POST /laborCapacity/getSubCapacityByParent`，body 为**父能力 code 数组**（如 `["pick_back"]`）→ `{success,data:{pick_back:[{code,name,extras,isBackAreaInExtras,isStrategyAreaInExtras,umsPartitionId}]}}`。
   - `POST /laborCapacity/saveCapacities/{laborId}`，body 为能力数组；字段需按上游改名：前端 `label→name`、`value→code`、`allowSubCapacity→allowSubCap`（`0/1`），子能力项补 `disabled:false`。返回 `{success, message}`。
-- **后端路由**：4 个 labour 上游接口、`group-query` 与 groups CRUD 均使用 `requireLabourAccess`（管理员会话或已授权设备）；上游接口各自使用独立限流桶（`labour-query / labour-group / labour-config / labour-sub / labour-save`，同一 IP 每 5 秒 1 次）。保存前对 `capacities` 做白名单规范化（`name/code/source/prodType/allowSubCap/groupCode/taskType/remark/subCapacities[]`），成功后 `logAction(..., 'save_labour_capacities', 'labour', {laborId,count})`。姓名组查询由 `queryByNames()` 逐个姓名串行调用上游（间隔 250ms、最多 30 人），同名优先、无同名时退回模糊结果，按 `laborId` 去重，并缓存每个姓名的查询结果 3 分钟；返回 `{items, missing, errors}`。
-- **分组管理**：姓名组 / 能力组 / 快速切换规则统一存 SQLite `labour_groups`（`type` + `name` + `data` JSON），由 `/api/labour/groups` CRUD 维护，所有已授权设备共用。首次启动且整表为空时写入默认值：6 个能力组（拣货/补货/上架收货/盘点巡检/品质处置/移库）与 2 条快速切换规则（后场模式：关闭前场合流拣货、开启后场合流拣货+拣打一体；前场模式反向）。`name` 同类型内唯一，`data` 按类型做白名单规范化（姓名组最多 30 人）。
+  - **等级能力**：`queryByCondition` 额外返回 `levelCapacities[]`（`{code,name,value:{value,name},suggestValue}`，注意此处 `name` 是**已选值**如「2单」而非配置标题）与 `levelCapacitySelectLists[]`（`{code,valueList:[{value,name}]}`）；配置标题需走 `GET /laborCapacity/getAllLevelConfigs`（`[{code,name,valueList}]`，模块内缓存 10 分钟并按 `value` 去重）。保存走 `POST /laborCapacity/saveLevelCapacities/{laborId}`，body `[{code,name,value:{name,value}}]`，其中 `name` 必须是配置标题（服务端从 `getAllLevelConfigs` 的 `nameMap` 自动补齐）。
+- **后端路由**：所有 labour 上游接口（人员查询、能力配置、子能力、能力保存、等级能力配置 / 保存）、`group-query` 与 groups CRUD 均使用 `requireLabourAccess`（管理员会话或已授权设备）；上游接口各自使用独立限流桶（`labour-query / labour-group / labour-config / labour-sub / labour-save / labour-level-config / labour-level-save`，同一 IP 每 5 秒 1 次）。保存前对 `capacities` 做白名单规范化（`name/code/source/prodType/allowSubCap/groupCode/taskType/remark/subCapacities[]`），成功后 `logAction(..., 'save_labour_capacities', 'labour', {laborId,count})`。姓名组查询由 `queryByNames()` 逐个姓名串行调用上游（间隔 250ms、最多 30 人），同名优先、无同名时退回模糊结果，按 `laborId` 去重，并缓存每个姓名的查询结果 3 分钟；返回 `{items, missing, errors}`。
+- **修改记录**：能力保存（单人 / 批量）与等级能力保存都会写入 `labour_logs`（`recordLabourLog()`，上限 5000），记录保存前后能力数、`added/removed`（一级能力）、`added_subs/removed_subs`（子能力）、`level_changes`（如「边拣边播组包上限: 2单 → 3单」）、操作者（`#识别码 备注` 或 `admin`）与 IP。查询接口 `GET /api/labour/logs` 需管理员会话，数据管理页「劳动能力修改记录」面板与统计页操作日志均可查看。
+- **分组管理**：姓名组 / 能力组 / 快速切换规则统一存 SQLite `labour_groups`（`type` + `name` + `data` JSON），由 `/api/labour/groups` CRUD 维护，所有已授权设备共用。首次启动且整表为空时写入默认值：6 个能力组（拣货/补货/上架收货/盘点巡检/品质处置/移库）与 2 条快速切换规则（后场模式：关闭前场合流拣货、开启后场合流拣货+拣打一体；前场模式反向）。`name` 同类型内唯一，`data` 按类型做白名单规范化（姓名组最多 30 人）。能力组与快速切换规则的 `data` 均可携带 `levels:{code:{value,name}}` 配置等级能力；快速切换规则的 `levels` 在应用规则时生效（单人写入编辑器选择、姓名组批量逐人调用等级能力保存接口），能力组的 `levels` 仅随组保存/回显、由快速切换规则引用。快速切换选项顺序由 `sort` 控制，`POST /api/labour/groups/reorder` 按提交的 `ids` 顺序事务内重写。
 - **访问控制**：所有 labour 接口使用 `requireLabourAccess`——管理员 `X-Admin-Token` 会话有效，或请求头 `X-Device-Id` 对应的 `device_auth` 记录 `status=1` 时放行；否则返回 401 `device-required` / 403 `device-unauthorized`。`labour.html` 不再要求管理员登录，页面展示本机四位识别码并每 3 秒轮询授权状态，授权后自动进入。
-- **前端 `labour.js`**：`state` 持有人员列表、分页、`catalog`（可配置能力 + 该人已有但不可配置的能力合并，后者 `configurable:false` 只读）、`selected`（code→子能力选择）、`subOptions / subFetched`、筛选词；所有请求自动携带 `X-Device-Id`。`openEditor()` 渲染两列能力卡片；能力列表按优先级分区：`COMMON_CAP_CODES`（常用能力，按预设顺序）→ 服务端能力组（`capGroups`，仅分组展示、不自动勾选）→ 其他能力（按名称排序；筛选时标题变为「匹配结果」）；能力组始终完整展示组内能力（可与常用能力重复），同一能力在多个组中只出现在第一个命中的组；勾选且 `allowSubCap` 的能力：子能力超过 5 项时默认折叠，点击「展开二级能力」后才显示；5 项及以下直接展示；**子能力允许不选**（按空数组提交）；保存成功后同步本地 `capacities` 并刷新列表中的能力数。
-- **快速切换**：编辑器「快速切换」栏按服务端规则渲染按钮。点击后只处理规则中的 `off`（取消勾选）与 `on`（勾选），其余已选能力及已选子能力保持不变；`offSubs` 指定子能力时仅移除这些子能力、保留父能力，`onSubs` 指定子能力时连同父能力一起勾选。新开启且支持子能力的能力会按需批量拉取子选项。规则在「分组设置 → 快速切换」标签页维护（规则名 + 关闭/开启能力，勾选父能力后可继续勾选子能力，禁止同一能力同时出现在开启和关闭中）。
-- **姓名组批量切换**：姓名组查询成功后，表格上方渲染「组内快速切换」；点击规则会对组内每人按其现有能力应用同一规则，再调用 `POST /api/labour/capacity-batch` 批量保存（>30 人时自动分批；服务端逐人串行保存，每人之间随机等待 800–1600ms），仅规则涉及的能力被改动，状态栏汇总成功/失败人数。
+- **前端 `labour.js`**：`state` 持有人员列表、分页、`catalog`（可配置能力 + 该人已有但不可配置的能力合并，后者 `configurable:false` 只读）、`selected`（code→子能力选择）、`subOptions / subFetched`、`levelConfigs / levelSelected`（等级能力）、筛选词；所有请求自动携带 `X-Device-Id`。`openEditor()` 渲染两列能力卡片；分区优先级：常用能力（`COMMON_CAP_CODES`，按预设顺序）→ 等级能力（下拉，紧跟常用能力）→ 服务端能力组（`capGroups`，仅分组展示、不自动勾选）→ 其他能力（**默认折叠**，点击标题展开，筛选时自动展开并显示为「匹配结果」）；每个分区内已勾选（已打开）的能力自动前置；能力组始终完整展示组内能力（可与常用能力重复），同一能力在多个组中只出现在第一个命中的组；勾选且 `allowSubCap` 的能力：子能力超过 5 项时默认折叠，点击「展开二级能力」后才显示；5 项及以下直接展示；**子能力允许不选**（按空数组提交）；保存成功后同步本地 `capacities` 并刷新列表中的能力数；等级能力只提交有变化的项，成功后同步本地 `levelCapacities`。
+- **快速切换**：编辑器「快速切换」栏按服务端规则渲染按钮（顺序即 `sort`，管理面板可用 ↑/↓ 调整；按钮为压缩样式）。点击后只处理规则中的 `off`（取消勾选）与 `on`（勾选），其余已选能力及已选子能力保持不变；`offSubs` 指定子能力时仅移除这些子能力、保留父能力，`onSubs` 指定子能力时连同父能力一起勾选；规则带 `levels` 时同时把等级能力写入当前编辑对象（保存时提交）。新开启且支持子能力的能力会按需批量拉取子选项。规则在「分组设置 → 快速切换」标签页维护（规则名 + 关闭/开启能力 + 等级能力，勾选父能力后可继续勾选子能力，禁止同一能力同时出现在开启和关闭中）。
+- **姓名组批量切换**：姓名组查询成功后，表格上方渲染「组内快速切换」；点击规则会对组内每人按其现有能力应用同一规则，再调用 `POST /api/labour/capacity-batch` 批量保存（>30 人时自动分批；服务端逐人串行保存，每人之间随机等待 800–1600ms），仅规则涉及的能力被改动；规则带 `levels` 时再逐人调用 `POST /api/labour/level-capacity/:laborId`，状态栏汇总能力与等级能力的成功/失败人数。
+- **确认弹窗**：页面内所有删除/批量应用确认改用 `confirmLabour()` 自建弹窗（返回 Promise，支持危险操作红色按钮、点遮罩 / Esc 取消、Enter 确认），不再使用 `window.confirm`。
 - **子能力缓存**：前端 `subOptionCache`（页面级）与服务端 `subCapacityCache`（10 分钟）双层缓存；能力配置加载后一次性预取所有支持子能力的一级能力，后续个人编辑、能力组与快速切换配置均复用缓存，不重复请求上游。
 - **姓名组**：分组保存在服务端 `labour_groups`（`type=name`，`data={names,members}`），支持在「管理分组 → 姓名组」中新增/编辑/删除，每组最多 30 人、姓名可用逗号/顿号/分号/换行分隔。点击组标签调用 `POST /api/labour/group-query`，结果合并为一张不分页的人员表；状态栏汇总「组内命中人数 / 未找到姓名 / 查询失败姓名」。查询成功后会把组内成员的 `{name, workNo, laborId}` 写回 `members`；每行「移出分组」按工号（无工号时按 `laborId`，再回退姓名）定位，避免同名误删；组内清空后自动删除分组。**同名不同工号**：首次查询返回全部同名匹配并写入 `members`；之后查询先用 `members` 的工号过滤结果（`filterGroupPeople`），因此移出的人不会再次出现，未返回的姓名则保留原工号记录。
 - **页面加载**：`labour.html` 与其他页面一致，用 `document.write` 注入带版本号的 `common.js` / `labour.js` / `labour.css`；`common.js` 的 `PAGE_JS_MAP` 登记 `'labour.html': 'labour.js'`。
@@ -361,7 +369,8 @@ announcements     id, enabled, mode, title, content, images(JSON), order_index, 
 ums_records       id, time, input, status, barcode, code, name, message, ip     UMS 补录记录（id 降序）
 query_logs        id, time, type, input, sku_code, sku_name, dept_name, detail, result, ip, device_code, device_remark   四类查询明细（≤5000）
 device_auth       device_id, code, remark, status, ip, created_at, authorized_at    本机授权（code 唯一）
-labour_groups     id, type, name, data(JSON), sort, created_at, updated_at          姓名组/能力组/快速切换规则（data 含 subs/onSubs/offSubs）
+labour_groups     id, type, name, data(JSON), sort, created_at, updated_at          姓名组/能力组/快速切换规则（data 含 subs/onSubs/offSubs/levels；sort 控制快速切换顺序）
+labour_logs       id, time, labor_id, person_name, work_no, batch_id, before_count, after_count, added, removed, added_subs, removed_subs, level_changes, operator, ip    劳动能力修改记录（≤5000）
 meta              k, v                                               lastUpdated / barcodeRecords:total 等
 ```
 

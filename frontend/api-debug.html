@@ -132,6 +132,40 @@
                 </li>
             </ul>
 
+            <h4 class="api-category">功能开关 / 本机授权</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/features</span>
+                    <span class="desc">功能开关状态 {stockQuery, replenishQuery, moveQuery, flowQuery, labourQuery}（公开，默认全开）</span>
+                </li>
+                <li>
+                    <span class="method method-put">PUT</span>
+                    <span class="path">/api/features</span>
+                    <span class="desc">保存功能开关（需 X-Admin-Token 头），关闭后对应接口返回 403</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/device-auth/claim</span>
+                    <span class="desc">申请/获取本机四位识别码 {deviceId}（公开，重复调用返回同一个码）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/device-auth/status?deviceId=</span>
+                    <span class="desc">查询本机授权状态（公开，首页每 3 秒轮询）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/device-auth/list</span>
+                    <span class="desc">授权列表（需 X-Admin-Token 头，含识别码 / 状态 / 备注 / 申请时间 / IP）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/device-auth/authorize</span>
+                    <span class="desc">授权 / 取消授权 / 保存备注 {code, remark, authorized}（需 X-Admin-Token 头）</span>
+                </li>
+            </ul>
+
             <h4 class="api-category">统计接口</h4>
             <ul class="api-list">
                 <li>
@@ -177,6 +211,80 @@
                     <span class="method method-get">GET</span>
                     <span class="path">/api/logs?type=&date=&page=&pageSize=&keyword=</span>
                     <span class="desc">查询日志（支持分页、关键词筛选）</span>
+                </li>
+            </ul>
+
+            <h4 class="api-category">劳动能力 (/api/labour，需本机授权)</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/labour/query?name=&pageNo=&pageSize=</span>
+                    <span class="desc">按姓名查询人员及能力（已授权设备用 X-Device-Id，管理员用 X-Admin-Token；IP 限流 1 次/5 秒）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/group-query</span>
+                    <span class="desc">姓名组批量查询 {names:[...]}，最多 30 人，串行 + 姓名缓存 3 分钟</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/labour/configs</span>
+                    <span class="desc">一级能力配置（缓存 10 分钟，?refresh=1 强制刷新）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/sub-capacities</span>
+                    <span class="desc">批量查询子能力 {codes:[...]}</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/capacity/:laborId</span>
+                    <span class="desc">保存某人能力 {capacities:[...]}（保存前写 labour_logs 修改记录）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/capacity-batch</span>
+                    <span class="desc">批量保存能力 {items:[{laborId,capacities}]}，最多 30 人/次，姓名组快速切换使用</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/labour/level-configs</span>
+                    <span class="desc">等级能力配置（如「边拣边播组包上限」+ 可选值；缓存 10 分钟，?refresh=1 强制刷新）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/level-capacity/:laborId</span>
+                    <span class="desc">保存等级能力 {levelCapacities:[{code,value:{name,value}}]}，服务端按配置补齐 name</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/labour/groups</span>
+                    <span class="desc">分组列表（姓名组 / 能力组 / 快速切换规则，data 含 subs / onSubs / offSubs / levels）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/groups</span>
+                    <span class="desc">新增分组 {type:'name'|'cap'|'switch', name, data}</span>
+                </li>
+                <li>
+                    <span class="method method-put">PUT</span>
+                    <span class="path">/api/labour/groups/:id</span>
+                    <span class="desc">修改分组 {name, data}（类型不可改）</span>
+                </li>
+                <li>
+                    <span class="method method-post">POST</span>
+                    <span class="path">/api/labour/groups/reorder</span>
+                    <span class="desc">分组排序 {type:'switch', ids:[...]}，按数组顺序重写 sort（快速切换选项上移/下移）</span>
+                </li>
+                <li>
+                    <span class="method method-delete">DELETE</span>
+                    <span class="path">/api/labour/groups/:id</span>
+                    <span class="desc">删除分组</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/labour/logs?page=&pageSize=&keyword=&laborId=</span>
+                    <span class="desc">劳动能力修改记录（需 X-Admin-Token 头，含能力/子能力/等级能力变更明细）</span>
                 </li>
             </ul>
 

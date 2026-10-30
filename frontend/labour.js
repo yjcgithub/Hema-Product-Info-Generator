@@ -21,6 +21,7 @@ const state = {
     filter: '',
     levelConfigs: [],        // 等级能力配置（如「边拣边播组包上限」可选值）
     levelSelected: {},       // code -> { value, name }（编辑中的选择）
+    othersOpen: false,      // 「其他能力」是否展开（默认折叠）
     groupMode: false,       // true = 当前列表来自姓名组批量查询（不分页）
     activeGroupName: ''     // 当前查询的姓名组
 };
@@ -44,8 +45,6 @@ const dom = {
     capFilter: document.getElementById('capFilter'),
     capStats: document.getElementById('capStats'),
     capList: document.getElementById('capList'),
-    levelCapWrap: document.getElementById('levelCapWrap'),
-    levelCapList: document.getElementById('levelCapList'),
     editorMsg: document.getElementById('editorMsg'),
     saveBtn: document.getElementById('saveBtn'),
     cancelBtn: document.getElementById('cancelBtn'),
@@ -68,6 +67,7 @@ const dom = {
     capGroupNameInput: document.getElementById('capGroupNameInput'),
     capGroupFilter: document.getElementById('capGroupFilter'),
     capGroupPicker: document.getElementById('capGroupPicker'),
+    capGroupLevels: document.getElementById('capGroupLevels'),
     capGroupSaveBtn: document.getElementById('capGroupSaveBtn'),
     capGroupResetBtn: document.getElementById('capGroupResetBtn'),
     capGroupMsg: document.getElementById('capGroupMsg'),
@@ -77,6 +77,7 @@ const dom = {
     switchOnFilter: document.getElementById('switchOnFilter'),
     switchOffPicker: document.getElementById('switchOffPicker'),
     switchOnPicker: document.getElementById('switchOnPicker'),
+    switchLevels: document.getElementById('switchLevels'),
     switchSaveBtn: document.getElementById('switchSaveBtn'),
     switchResetBtn: document.getElementById('switchResetBtn'),
     switchMsg: document.getElementById('switchMsg'),
@@ -304,6 +305,49 @@ function renderPeople() {
     dom.nextBtn.disabled = state.page >= state.totalPage;
 }
 
+// ====== 确认弹窗（替代 window.confirm，统一页面样式） ======
+// 返回 Promise<boolean>；取消 / 点遮罩 / Esc 视为取消
+function confirmLabour(options) {
+    const opts = options || {};
+    return new Promise(function(resolve) {
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay labour-confirm';
+        overlay.innerHTML =
+            '<div class="modal confirm-modal">' +
+                '<h3>' + escapeHtml(opts.title || '请确认') + '</h3>' +
+                '<div class="confirm-body">' + escapeHtml(opts.message || '') + '</div>' +
+                '<div class="modal-actions">' +
+                    '<button type="button" class="btn btn-outline" data-confirm="cancel">' +
+                        escapeHtml(opts.cancelText || '取消') + '</button>' +
+                    '<button type="button" class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') +
+                        '" data-confirm="ok">' + escapeHtml(opts.confirmText || '确定') + '</button>' +
+                '</div>' +
+            '</div>';
+
+        let settled = false;
+        function done(ok) {
+            if (settled) return;
+            settled = true;
+            document.removeEventListener('keydown', onKey);
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+            resolve(ok);
+        }
+        function onKey(e) {
+            if (e.key === 'Escape') done(false);
+            else if (e.key === 'Enter') done(true);
+        }
+
+        overlay.addEventListener('click', function(e) {
+            if (e.target === overlay) { done(false); return; }
+            const btn = e.target.closest('button[data-confirm]');
+            if (!btn) return;
+            done(btn.getAttribute('data-confirm') === 'ok');
+        });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(overlay);
+    });
+}
+
 // ====== 分组（服务端存储：姓名组 / 能力组 / 快速切换） ======
 const NAME_GROUP_MAX = 30;
 let nameGroups = [];
@@ -317,6 +361,8 @@ let capPickerOrder = [];
 let capPickerSubs = {};
 let switchOffSubs = {};
 let switchOnSubs = {};
+let capGroupLevels = {};   // 能力组配置的等级能力 code -> { value, name }
+let switchLevels = {};     // 快速切换规则配置的等级能力
 // 子能力页面级缓存：同一页面内不重复请求
 const subOptionCache = {};
 const subRequestCache = {};
@@ -346,7 +392,7 @@ function normalizeCapGroup(item) {
             if (arr.length) subs[code] = arr;
         });
     }
-    return { id: item.id, name: item.name, codes: codes, subs: subs };
+    return { id: item.id, name: item.name, codes: codes, subs: subs, levels: normalizeLevels(d.levels) };
 }
 
 function normalizeSwitchRule(item) {
@@ -371,8 +417,34 @@ function normalizeSwitchRule(item) {
         on: on,
         off: off,
         onSubs: subMap(d.onSubs, on),
-        offSubs: subMap(d.offSubs, off)
+        offSubs: subMap(d.offSubs, off),
+        levels: normalizeLevels(d.levels)
     };
+}
+
+// 等级能力配置归一化：{ code: { value, name } }
+function normalizeLevels(v) {
+    const out = {};
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+    Object.keys(v).forEach(function(code) {
+        const item = v[code];
+        if (!item) return;
+        const value = item.value == null ? '' : String(item.value);
+        if (!value) return;
+        out[code] = { value: value, name: String(item.name == null ? value : item.name) };
+    });
+    return out;
+}
+
+// 提交时剔除空值
+function levelPayloadOf(map) {
+    const out = {};
+    Object.keys(map || {}).forEach(function(code) {
+        const item = map[code];
+        if (!item || item.value == null || item.value === '') return;
+        out[code] = { value: String(item.value), name: String(item.name || item.value) };
+    });
+    return out;
 }
 
 function loadGroups() {
@@ -433,12 +505,15 @@ function switchGroupTab(tab) {
     });
     if (tab === 'cap') {
         renderCapGroupPicker();
+        renderCapGroupLevels();
         preloadSubOptions();
     }
     if (tab === 'switch') {
         renderSwitchPickers();
+        renderSwitchLevels();
         preloadSubOptions();
     }
+    if (!state.levelConfigs.length) loadLevelConfigs();
 }
 
 function openGroupModal(tab) {
@@ -567,21 +642,27 @@ function editNameGroup(id) {
 function deleteNameGroup(id) {
     const group = nameGroups.find(function(g) { return g.id === id; });
     if (!group) return;
-    if (!window.confirm('删除姓名组「' + group.name + '」？')) return;
-    apiFetch('/labour/groups/' + id, { method: 'DELETE' })
-        .then(function(data) {
-            if (!data.success) throw new Error(data.message || '删除失败');
-            nameGroups = nameGroups.filter(function(g) { return g.id !== id; });
-            renderNameGroups();
-            renderGroupList();
-            resetGroupForm();
-            dom.groupMsg.textContent = '已删除「' + group.name + '」';
-            dom.groupMsg.className = 'msg success';
-        })
-        .catch(function(err) {
-            dom.groupMsg.textContent = err.message || '删除失败';
-            dom.groupMsg.className = 'msg error';
-        });
+    confirmLabour({
+        message: '删除姓名组「' + group.name + '」？',
+        confirmText: '删除',
+        danger: true
+    }).then(function(ok) {
+        if (!ok) return;
+        apiFetch('/labour/groups/' + id, { method: 'DELETE' })
+            .then(function(data) {
+                if (!data.success) throw new Error(data.message || '删除失败');
+                nameGroups = nameGroups.filter(function(g) { return g.id !== id; });
+                renderNameGroups();
+                renderGroupList();
+                resetGroupForm();
+                dom.groupMsg.textContent = '已删除「' + group.name + '」';
+                dom.groupMsg.className = 'msg success';
+            })
+            .catch(function(err) {
+                dom.groupMsg.textContent = err.message || '删除失败';
+                dom.groupMsg.className = 'msg error';
+            });
+    });
 }
 
 function queryNameGroup(id) {
@@ -689,8 +770,17 @@ function removePersonFromGroup(idx) {
     }
 
     const label = (person.name || '') + (person.workNo ? '（工号 ' + person.workNo + '）' : '');
-    if (!window.confirm('从姓名组「' + group.name + '」中移除「' + label + '」？')) return;
+    confirmLabour({
+        message: '从姓名组「' + group.name + '」中移除「' + label + '」？',
+        confirmText: '移除',
+        danger: true
+    }).then(function(ok) {
+        if (ok) doRemovePersonFromGroup(person, group);
+    });
+}
 
+// 确认后从姓名组移除（只改组内名单，不删除人员）
+function doRemovePersonFromGroup(person, group) {
     const members = group.members || [];
     let removed = false;
 
@@ -804,6 +894,13 @@ function renderCapGroupPicker() {
     renderPicker(dom.capGroupPicker, dom.capGroupFilter.value, capPickerSelected, 'cap-picker-check', capPickerSubs, 'cap-picker-sub');
 }
 
+function renderCapGroupLevels() {
+    if (!dom.capGroupLevels) return;
+    dom.capGroupLevels.innerHTML = (state.levelConfigs || []).length
+        ? '<div class="level-cap-title">等级能力</div>' + levelCapsHtml(capGroupLevels, 'capGroup')
+        : '';
+}
+
 function renderCapGroupList() {
     if (!capGroups.length) {
         dom.capGroupList.innerHTML = '<div class="group-empty">还没有能力组</div>';
@@ -833,10 +930,12 @@ function resetCapGroupForm() {
     capPickerSelected = {};
     capPickerOrder = [];
     capPickerSubs = {};
+    capGroupLevels = {};
     dom.capGroupNameInput.value = '';
     dom.capGroupFilter.value = '';
     dom.capGroupMsg.textContent = '';
     dom.capGroupMsg.className = 'msg';
+    renderCapGroupLevels();
 }
 
 function editCapGroup(id) {
@@ -854,12 +953,14 @@ function editCapGroup(id) {
         capPickerSubs[code] = {};
         (group.subs[code] || []).forEach(function(sub) { capPickerSubs[code][sub] = true; });
     });
+    capGroupLevels = Object.assign({}, group.levels || {});
     dom.capGroupNameInput.value = group.name;
     dom.capGroupFilter.value = '';
     dom.capGroupMsg.textContent = '正在编辑「' + group.name + '」';
     dom.capGroupMsg.className = 'msg';
     switchGroupTab('cap');
     renderCapGroupPicker();
+    renderCapGroupLevels();
 }
 
 function buildSubPayload(selectedSubs) {
@@ -891,7 +992,11 @@ function saveCapGroup() {
     }
     dom.capGroupSaveBtn.disabled = true;
     const targetId = editingCapGroupId;
-    saveGroupRequest('cap', targetId, name, { codes: codes, subs: buildSubPayload(capPickerSubs) })
+    saveGroupRequest('cap', targetId, name, {
+        codes: codes,
+        subs: buildSubPayload(capPickerSubs),
+        levels: levelPayloadOf(capGroupLevels)
+    })
         .then(function(data) {
             if (!data.success) throw new Error(data.message || '保存失败');
             const saved = normalizeCapGroup(data.item);
@@ -919,21 +1024,27 @@ function saveCapGroup() {
 function deleteCapGroup(id) {
     const group = capGroups.find(function(g) { return g.id === id; });
     if (!group) return;
-    if (!window.confirm('删除能力组「' + group.name + '」？')) return;
-    apiFetch('/labour/groups/' + id, { method: 'DELETE' })
-        .then(function(data) {
-            if (!data.success) throw new Error(data.message || '删除失败');
-            capGroups = capGroups.filter(function(g) { return g.id !== id; });
-            renderCapGroupList();
-            if (state.editing) renderCapList();
-            resetCapGroupForm();
-            dom.capGroupMsg.textContent = '已删除「' + group.name + '」';
-            dom.capGroupMsg.className = 'msg success';
-        })
-        .catch(function(err) {
-            dom.capGroupMsg.textContent = err.message || '删除失败';
-            dom.capGroupMsg.className = 'msg error';
-        });
+    confirmLabour({
+        message: '删除能力组「' + group.name + '」？',
+        confirmText: '删除',
+        danger: true
+    }).then(function(ok) {
+        if (!ok) return;
+        apiFetch('/labour/groups/' + id, { method: 'DELETE' })
+            .then(function(data) {
+                if (!data.success) throw new Error(data.message || '删除失败');
+                capGroups = capGroups.filter(function(g) { return g.id !== id; });
+                renderCapGroupList();
+                if (state.editing) renderCapList();
+                resetCapGroupForm();
+                dom.capGroupMsg.textContent = '已删除「' + group.name + '」';
+                dom.capGroupMsg.className = 'msg success';
+            })
+            .catch(function(err) {
+                dom.capGroupMsg.textContent = err.message || '删除失败';
+                dom.capGroupMsg.className = 'msg error';
+            });
+    });
 }
 
 // ---- 快速切换规则 ----
@@ -958,6 +1069,13 @@ function renderSwitchPickers() {
     renderPicker(dom.switchOnPicker, dom.switchOnFilter.value, switchOnSelected, 'switch-on-check', switchOnSubs, 'switch-on-sub');
 }
 
+function renderSwitchLevels() {
+    if (!dom.switchLevels) return;
+    dom.switchLevels.innerHTML = (state.levelConfigs || []).length
+        ? '<div class="level-cap-title">等级能力（应用规则时一并设置）</div>' + levelCapsHtml(switchLevels, 'switch')
+        : '';
+}
+
 function subCountOf(subs) {
     let total = 0;
     Object.keys(subs || {}).forEach(function(code) { total += (subs[code] || []).length; });
@@ -970,11 +1088,13 @@ function renderSwitchList() {
         return;
     }
     const names = capNameMap();
-    dom.switchList.innerHTML = switchRules.map(function(r) {
+    dom.switchList.innerHTML = switchRules.map(function(r, idx) {
         const off = r.off.map(function(c) { return names[c] || c; });
         const on = r.on.map(function(c) { return names[c] || c; });
         const offSubCount = subCountOf(r.offSubs);
         const onSubCount = subCountOf(r.onSubs);
+        const first = idx === 0;
+        const last = idx === switchRules.length - 1;
         return '<div class="group-row">' +
             '<div class="group-row-main">' +
                 '<strong>' + escapeHtml(r.name) + '</strong>' +
@@ -984,11 +1104,44 @@ function renderSwitchList() {
                     (onSubCount ? '（' + onSubCount + ' 项子能力）' : '') + '</span>' +
             '</div>' +
             '<div class="group-row-actions">' +
+                '<button type="button" class="btn btn-outline btn-sm" data-switch-up="' + r.id + '"' +
+                    (first ? ' disabled' : '') + ' title="上移">↑</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" data-switch-down="' + r.id + '"' +
+                    (last ? ' disabled' : '') + ' title="下移">↓</button>' +
                 '<button type="button" class="btn btn-outline btn-sm" data-switch-edit="' + r.id + '">编辑</button>' +
                 '<button type="button" class="btn btn-outline btn-sm danger" data-switch-del="' + r.id + '">删除</button>' +
             '</div>' +
         '</div>';
     }).join('');
+}
+
+// 快速切换选项排序：上移 / 下移，保存后立即刷新按钮顺序
+function moveSwitchRule(id, delta) {
+    const idx = switchRules.findIndex(function(r) { return r.id === id; });
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= switchRules.length) return;
+    const next = switchRules.slice();
+    const tmp = next[idx];
+    next[idx] = next[target];
+    next[target] = tmp;
+    switchRules = next;
+    renderSwitchList();
+    renderQuickSwitch();
+    apiFetch('/labour/groups/reorder', {
+        method: 'POST',
+        body: {
+            type: 'switch',
+            ids: switchRules.map(function(r) { return r.id; })
+        }
+    })
+        .then(function(data) {
+            if (!data.success) throw new Error(data.message || '排序失败');
+        })
+        .catch(function(err) {
+            dom.switchMsg.textContent = '排序保存失败：' + (err.message || '未知错误');
+            dom.switchMsg.className = 'msg error';
+            loadGroups();
+        });
 }
 
 function resetSwitchForm() {
@@ -997,11 +1150,13 @@ function resetSwitchForm() {
     switchOnSelected = {};
     switchOffSubs = {};
     switchOnSubs = {};
+    switchLevels = {};
     dom.switchNameInput.value = '';
     dom.switchOffFilter.value = '';
     dom.switchOnFilter.value = '';
     dom.switchMsg.textContent = '';
     dom.switchMsg.className = 'msg';
+    renderSwitchLevels();
 }
 
 function editSwitchRule(id) {
@@ -1025,10 +1180,12 @@ function editSwitchRule(id) {
     dom.switchNameInput.value = rule.name;
     dom.switchOffFilter.value = '';
     dom.switchOnFilter.value = '';
+    switchLevels = Object.assign({}, rule.levels || {});
     dom.switchMsg.textContent = '正在编辑「' + rule.name + '」';
     dom.switchMsg.className = 'msg';
     switchGroupTab('switch');
     renderSwitchPickers();
+    renderSwitchLevels();
 }
 
 function saveSwitchRule() {
@@ -1071,7 +1228,8 @@ function saveSwitchRule() {
         on: on,
         off: off,
         onSubs: payloadSubs(on, switchOnSubs),
-        offSubs: payloadSubs(off, switchOffSubs)
+        offSubs: payloadSubs(off, switchOffSubs),
+        levels: levelPayloadOf(switchLevels)
     })
         .then(function(data) {
             if (!data.success) throw new Error(data.message || '保存失败');
@@ -1100,21 +1258,27 @@ function saveSwitchRule() {
 function deleteSwitchRule(id) {
     const rule = switchRules.find(function(r) { return r.id === id; });
     if (!rule) return;
-    if (!window.confirm('删除快速切换规则「' + rule.name + '」？')) return;
-    apiFetch('/labour/groups/' + id, { method: 'DELETE' })
-        .then(function(data) {
-            if (!data.success) throw new Error(data.message || '删除失败');
-            switchRules = switchRules.filter(function(r) { return r.id !== id; });
-            renderSwitchList();
-            renderQuickSwitch();
-            resetSwitchForm();
-            dom.switchMsg.textContent = '已删除「' + rule.name + '」';
-            dom.switchMsg.className = 'msg success';
-        })
-        .catch(function(err) {
-            dom.switchMsg.textContent = err.message || '删除失败';
-            dom.switchMsg.className = 'msg error';
-        });
+    confirmLabour({
+        message: '删除快速切换规则「' + rule.name + '」？',
+        confirmText: '删除',
+        danger: true
+    }).then(function(ok) {
+        if (!ok) return;
+        apiFetch('/labour/groups/' + id, { method: 'DELETE' })
+            .then(function(data) {
+                if (!data.success) throw new Error(data.message || '删除失败');
+                switchRules = switchRules.filter(function(r) { return r.id !== id; });
+                renderSwitchList();
+                renderQuickSwitch();
+                resetSwitchForm();
+                dom.switchMsg.textContent = '已删除「' + rule.name + '」';
+                dom.switchMsg.className = 'msg success';
+            })
+            .catch(function(err) {
+                dom.switchMsg.textContent = err.message || '删除失败';
+                dom.switchMsg.className = 'msg error';
+            });
+    });
 }
 
 // 应用快速切换：只改动规则列出的能力，其他已选能力保持不变
@@ -1141,6 +1305,12 @@ function applySwitchRule(id) {
         const onSubs = (rule.onSubs || {})[code] || [];
         onSubs.forEach(function(sub) { state.selected[code][sub] = true; });
         if ((!existed || onSubs.length) && cap.allowSubCap && !state.subFetched[code]) needSub.push(code);
+    });
+    // 规则里配置了等级能力时，一并写入当前编辑对象（保存时提交）
+    Object.keys(rule.levels || {}).forEach(function(code) {
+        const lv = rule.levels[code];
+        if (!lv) return;
+        state.levelSelected[code] = { value: String(lv.value), name: lv.name || String(lv.value) };
     });
     renderCapList();
     if (needSub.length) loadSubOptions(needSub);
@@ -1246,6 +1416,53 @@ function sendCapacityBatch(items) {
         });
 }
 
+// 批量写入等级能力（逐个人员调用等级能力保存接口）
+function applyLevelsToPeople(people, levels) {
+    const codes = Object.keys(levels || {});
+    if (!codes.length || !people.length) return Promise.resolve({ ok: 0, failed: [] });
+    let ok = 0;
+    const failed = [];
+    return people.reduce(function(chain, person) {
+        return chain.then(function() {
+            if (!person.laborId) return null;
+            const items = codes.map(function(code) {
+                const lv = levels[code];
+                return { code: code, value: { name: lv.name || String(lv.value), value: String(lv.value) } };
+            });
+            return apiFetch('/labour/level-capacity/' + encodeURIComponent(person.laborId), {
+                method: 'POST',
+                body: {
+                    levelCapacities: items,
+                    name: person.name || '',
+                    workNo: person.workNo || '',
+                    capacityCount: (person.capacities || []).length,
+                    beforeLevelCapacities: person.levelCapacities || []
+                }
+            })
+                .then(function(data) {
+                    if (!data.success) throw new Error(data.message || '保存失败');
+                    ok++;
+                    const map = {};
+                    (person.levelCapacities || []).forEach(function(l) { if (l.code) map[l.code] = l; });
+                    codes.forEach(function(code) {
+                        const lv = levels[code];
+                        map[code] = {
+                            code: code,
+                            name: lv.name || '',
+                            value: { value: String(lv.value), name: lv.name || '' }
+                        };
+                    });
+                    person.levelCapacities = Object.keys(map).map(function(k) { return map[k]; });
+                })
+                .catch(function(err) {
+                    failed.push((person.name || person.laborId) + '（' + (err.message || '保存失败') + '）');
+                });
+        });
+    }, Promise.resolve()).then(function() {
+        return { ok: ok, failed: failed };
+    });
+}
+
 // 姓名组批量应用快速切换
 function applySwitchRuleToGroup(id) {
     const rule = switchRules.find(function(r) { return r.id === id; });
@@ -1255,8 +1472,17 @@ function applySwitchRuleToGroup(id) {
         return;
     }
     const label = state.activeGroupName || '当前姓名组';
-    if (!window.confirm('将对「' + label + '」内 ' + state.people.length + ' 人应用「' + rule.name + '」，继续？')) return;
+    confirmLabour({
+        title: '批量应用',
+        message: '将对「' + label + '」内 ' + state.people.length + ' 人应用「' + rule.name + '」，继续？',
+        confirmText: '应用'
+    }).then(function(ok) {
+        if (ok) doApplySwitchRuleToGroup(rule);
+    });
+}
 
+// 确认后批量应用（姓名组）
+function doApplySwitchRuleToGroup(rule) {
     dom.groupSwitchStatus.textContent = '正在应用…';
     const buttons = dom.groupSwitchButtons.querySelectorAll('button');
     Array.prototype.forEach.call(buttons, function(b) { b.disabled = true; });
@@ -1284,19 +1510,27 @@ function applySwitchRuleToGroup(id) {
             return sendCapacityBatch(items).then(function(results) {
                 let ok = 0;
                 const failed = [];
+                const succeeded = [];
                 results.forEach(function(r) {
                     const person = peopleByLaborId[r.laborId];
                     if (r.success) {
                         ok++;
-                        if (person) person.capacities = nextByLaborId[r.laborId];
+                        if (person) {
+                            person.capacities = nextByLaborId[r.laborId];
+                            succeeded.push(person);
+                        }
                     } else {
                         const name = (person && person.name) || r.laborId;
                         failed.push(name + (r.message ? '（' + r.message + '）' : ''));
                     }
                 });
-                renderPeople();
-                dom.groupSwitchStatus.textContent = '已应用 ' + ok + ' / ' + results.length +
-                    (failed.length ? '，失败：' + failed.join('、') : '');
+                return applyLevelsToPeople(succeeded, rule.levels).then(function(levelResult) {
+                    renderPeople();
+                    const levelFailed = levelResult.failed || [];
+                    dom.groupSwitchStatus.textContent = '已应用 ' + ok + ' / ' + results.length +
+                        (failed.length ? '，失败：' + failed.join('、') : '') +
+                        (levelFailed.length ? '；等级能力失败：' + levelFailed.join('、') : '');
+                });
             });
         })
         .catch(function(err) {
@@ -1368,9 +1602,8 @@ function openEditor(person) {
     dom.editorMsg.textContent = '';
     dom.editorMsg.className = 'msg';
     dom.editor.style.display = '';
-    renderCapList();
 
-    // 等级能力：按人员当前值初始化选择，配置未加载时先拉取
+    // 等级能力：按人员当前值初始化选择，配置未加载时先拉取（加载完成后会重绘）
     state.levelSelected = {};
     (person.levelCapacities || []).forEach(function(l) {
         if (!l.code) return;
@@ -1378,8 +1611,8 @@ function openEditor(person) {
             ? { value: String(l.value.value == null ? '' : l.value.value), name: l.value.name || '' }
             : null;
     });
-    renderLevelCaps();
     if (!state.levelConfigs.length) loadLevelConfigs();
+    renderCapList();
 
     // 预先批量加载已有能力的子能力选项（一次请求）
     const codes = (person.capacities || [])
@@ -1493,6 +1726,12 @@ function renderCapList() {
             sortCheckedFirst(common).map(capItemHtml).join('');
     }
 
+    // 等级能力紧跟在常用能力之后
+    if ((state.levelConfigs || []).length) {
+        html += '<div class="cap-section-title cap-section-level">等级能力<span>' +
+            state.levelConfigs.length + ' 项</span></div>' + levelCapsHtml();
+    }
+
     const groupUsed = {};
     capGroups.forEach(function(group) {
         const members = [];
@@ -1512,8 +1751,14 @@ function renderCapList() {
     const others = list.filter(function(c) { return !used[c.code]; });
     const othersTitle = keyword ? '匹配结果' : (html ? '其他能力' : '全部能力');
     if (others.length) {
-        html += '<div class="cap-section-title">' + othersTitle +
-            '<span>' + others.length + ' 项</span></div>' + sortCheckedFirst(others).map(capItemHtml).join('');
+        // 筛选时自动展开，其余情况按用户展开状态（默认折叠）
+        const othersOpen = keyword ? true : state.othersOpen === true;
+        html += '<div class="cap-section-title cap-section-toggle" data-others-toggle="1" aria-expanded="' +
+            (othersOpen ? 'true' : 'false') + '">' + othersTitle +
+            '<span>' + others.length + ' 项 ' + (othersOpen ? '▲' : '▼') + '</span></div>';
+        if (othersOpen) {
+            html += sortCheckedFirst(others).map(capItemHtml).join('');
+        }
     }
 
     dom.capList.innerHTML = html;
@@ -1688,7 +1933,9 @@ function loadLevelConfigs(force) {
         .then(function(data) {
             if (!data.success) throw new Error(data.message || '获取等级能力配置失败');
             state.levelConfigs = data.items || [];
-            if (state.editing) renderLevelCaps();
+            if (state.editing) renderCapList();
+            renderCapGroupLevels();
+            renderSwitchLevels();
         })
         .catch(function(err) {
             if (dom.editorMsg) {
@@ -1698,26 +1945,41 @@ function loadLevelConfigs(force) {
         });
 }
 
-function renderLevelCaps() {
-    if (!dom.levelCapWrap || !dom.levelCapList) return;
-    const configs = state.levelConfigs || [];
-    if (!configs.length) {
-        dom.levelCapWrap.style.display = 'none';
-        dom.levelCapList.innerHTML = '';
+// 等级能力下拉变化：把选中项写入目标映射（编辑器 / 能力组 / 快速切换共用）
+function levelTargetByScope(scope) {
+    if (scope === 'capGroup') return capGroupLevels;
+    if (scope === 'switch') return switchLevels;
+    return state.levelSelected;
+}
+
+function applyLevelSelect(select, target) {
+    const code = select.getAttribute('data-level-code');
+    if (!code) return;
+    if (!target) target = levelTargetByScope(select.getAttribute('data-level-scope'));
+    if (!select.value) {
+        target[code] = null;
         return;
     }
-    dom.levelCapWrap.style.display = '';
-    dom.levelCapList.innerHTML = configs.map(function(cfg) {
-        const sel = state.levelSelected[cfg.code];
+    const cfg = (state.levelConfigs || []).find(function(c) { return c.code === code; });
+    const opt = cfg ? (cfg.valueList || []).find(function(v) { return String(v.value) === select.value; }) : null;
+    target[code] = { value: select.value, name: opt ? opt.name : select.value };
+}
+
+function levelCapsHtml(target, scope) {
+    const chosen = target || state.levelSelected;
+    const scopeAttr = scope ? ' data-level-scope="' + escapeHtml(scope) + '"' : '';
+    return '<div class="level-cap-wrap">' + (state.levelConfigs || []).map(function(cfg) {
+        const sel = chosen[cfg.code];
         const options = ['<option value="">未设置</option>'].concat((cfg.valueList || []).map(function(v) {
             const selected = sel && String(sel.value) === String(v.value) ? ' selected' : '';
             return '<option value="' + escapeHtml(v.value) + '"' + selected + '>' + escapeHtml(v.name) + '</option>';
         }));
         return '<div class="level-cap-row">' +
             '<label class="level-cap-name">' + escapeHtml(cfg.name) + '</label>' +
-            '<select class="level-cap-select" data-level-code="' + escapeHtml(cfg.code) + '">' + options.join('') + '</select>' +
+            '<select class="level-cap-select" data-level-code="' + escapeHtml(cfg.code) + '"' + scopeAttr + '>' +
+                options.join('') + '</select>' +
             '</div>';
-    }).join('');
+    }).join('') + '</div>';
 }
 
 // 只提交有变化的等级能力项
@@ -1835,21 +2097,6 @@ function saveCapacities() {
 
 // ====== 事件绑定 ======
 function bindEvents() {
-    // 等级能力下拉选择
-    if (dom.levelCapList) {
-        dom.levelCapList.addEventListener('change', function(e) {
-            const select = e.target.closest('select[data-level-code]');
-            if (!select) return;
-            const code = select.getAttribute('data-level-code');
-            if (!select.value) {
-                state.levelSelected[code] = null;
-                return;
-            }
-            const cfg = (state.levelConfigs || []).find(function(c) { return c.code === code; });
-            const opt = cfg ? (cfg.valueList || []).find(function(v) { return String(v.value) === select.value; }) : null;
-            state.levelSelected[code] = { value: select.value, name: opt ? opt.name : select.value };
-        });
-    }
     dom.searchBtn.addEventListener('click', function() { searchPeople(true); });
     dom.nameInput.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); searchPeople(true); }
@@ -1877,6 +2124,12 @@ function bindEvents() {
         renderCapList();
     });
     dom.capList.addEventListener('click', function(e) {
+        const othersToggle = e.target.closest('[data-others-toggle]');
+        if (othersToggle) {
+            state.othersOpen = !(state.othersOpen === true);
+            renderCapList();
+            return;
+        }
         const toggle = e.target.closest('button[data-sub-toggle]');
         if (!toggle) return;
         const code = toggle.getAttribute('data-sub-toggle');
@@ -1885,6 +2138,10 @@ function bindEvents() {
     });
     dom.capList.addEventListener('change', function(e) {
         const target = e.target;
+        if (target.classList.contains('level-cap-select')) {
+            applyLevelSelect(target, state.levelSelected);
+            return;
+        }
         if (target.classList.contains('cap-check')) {
             onCapToggle(target.getAttribute('data-code'), target.checked);
         } else if (target.classList.contains('sub-check')) {
@@ -1948,6 +2205,9 @@ function bindEvents() {
         }
     });
     dom.capGroupSaveBtn.addEventListener('click', saveCapGroup);
+    dom.capGroupLevels.addEventListener('change', function(e) {
+        if (e.target.classList.contains('level-cap-select')) applyLevelSelect(e.target, capGroupLevels);
+    });
     dom.capGroupResetBtn.addEventListener('click', function() {
         resetCapGroupForm();
         renderCapGroupPicker();
@@ -2018,11 +2278,24 @@ function bindEvents() {
         }
     });
     dom.switchSaveBtn.addEventListener('click', saveSwitchRule);
+    dom.switchLevels.addEventListener('change', function(e) {
+        if (e.target.classList.contains('level-cap-select')) applyLevelSelect(e.target, switchLevels);
+    });
     dom.switchResetBtn.addEventListener('click', function() {
         resetSwitchForm();
         renderSwitchPickers();
     });
     dom.switchList.addEventListener('click', function(e) {
+        const upBtn = e.target.closest('button[data-switch-up]');
+        if (upBtn) {
+            moveSwitchRule(parseInt(upBtn.getAttribute('data-switch-up'), 10), -1);
+            return;
+        }
+        const downBtn = e.target.closest('button[data-switch-down]');
+        if (downBtn) {
+            moveSwitchRule(parseInt(downBtn.getAttribute('data-switch-down'), 10), 1);
+            return;
+        }
         const editBtn = e.target.closest('button[data-switch-edit]');
         if (editBtn) {
             editSwitchRule(parseInt(editBtn.getAttribute('data-switch-edit'), 10));

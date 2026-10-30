@@ -94,10 +94,6 @@
                 <button type="button" id="quickSwitchManageBtn" class="btn btn-outline btn-sm">设置</button>
             </div>
             <div class="cap-list" id="capList"></div>
-            <div class="level-cap-wrap" id="levelCapWrap" style="display:none;">
-                <div class="level-cap-title">等级能力</div>
-                <div class="level-cap-list" id="levelCapList"></div>
-            </div>
             <div id="editorMsg" class="msg"></div>
         </section>
     </main>
@@ -132,6 +128,7 @@
             <input type="text" id="capGroupNameInput" placeholder="组名，如：拣货组" autocomplete="off">
             <input type="text" id="capGroupFilter" class="picker-filter" placeholder="筛选能力名称 / 编码" autocomplete="off">
             <div class="picker-list" id="capGroupPicker"></div>
+            <div id="capGroupLevels" class="level-cap-block"></div>
             <div class="group-editor-actions">
                 <button type="button" id="capGroupSaveBtn" class="btn btn-primary">保存能力组</button>
                 <button type="button" id="capGroupResetBtn" class="btn btn-outline">清空输入</button>
@@ -156,6 +153,7 @@
                     <div class="picker-list picker-sm" id="switchOnPicker"></div>
                 </div>
             </div>
+            <div id="switchLevels" class="level-cap-block"></div>
             <div class="group-editor-actions">
                 <button type="button" id="switchSaveBtn" class="btn btn-primary">保存规则</button>
                 <button type="button" id="switchResetBtn" class="btn btn-outline">清空输入</button>

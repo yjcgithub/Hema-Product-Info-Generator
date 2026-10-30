@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -3473,6 +3473,7 @@ const labourGroupInsertStmt = db.prepare('INSERT INTO labour_groups (type, name,
 const labourGroupUpdateStmt = db.prepare('UPDATE labour_groups SET name = ?, data = ?, updated_at = ? WHERE id = ?');
 const labourGroupDeleteStmt = db.prepare('DELETE FROM labour_groups WHERE id = ?');
 const labourGroupMaxSortStmt = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM labour_groups WHERE type = ?');
+const labourGroupSortStmt = db.prepare('UPDATE labour_groups SET sort = ?, updated_at = ? WHERE id = ? AND type = ?');
 
 function normalizeLabourGroupData(type, data) {
   const src = data && typeof data === 'object' ? data : {};
@@ -3488,6 +3489,21 @@ function normalizeLabourGroupData(type, data) {
     });
     return out;
   };
+  const normalizeLevels = (levels) => {
+    const out = {};
+    if (!levels || typeof levels !== 'object' || Array.isArray(levels)) return out;
+    Object.keys(levels).forEach(code => {
+      const item = levels[code];
+      if (!item || typeof item !== 'object') return;
+      const value = String(item.value == null ? '' : item.value).trim();
+      if (!value) return;
+      out[String(code)] = {
+        value: value,
+        name: String(item.name == null ? value : item.name).trim() || value
+      };
+    });
+    return out;
+  };
   if (type === 'name') {
     return {
       names: unique(src.names).slice(0, 30),
@@ -3500,7 +3516,7 @@ function normalizeLabourGroupData(type, data) {
   }
   if (type === 'cap') {
     const codes = unique(src.codes);
-    return { codes: codes, subs: normalizeSubs(src.subs, codes) };
+    return { codes: codes, subs: normalizeSubs(src.subs, codes), levels: normalizeLevels(src.levels) };
   }
   const on = unique(src.on);
   const off = unique(src.off);
@@ -3508,7 +3524,8 @@ function normalizeLabourGroupData(type, data) {
     on: on,
     off: off,
     onSubs: normalizeSubs(src.onSubs, on),
-    offSubs: normalizeSubs(src.offSubs, off)
+    offSubs: normalizeSubs(src.offSubs, off),
+    levels: normalizeLevels(src.levels)
   };
 }
 
@@ -3586,6 +3603,25 @@ app.put('/api/labour/groups/:id', requireLabourAccess, (req, res) => {
   }
   labourGroupUpdateStmt.run(name, JSON.stringify(data), Date.now(), id);
   res.json({ success: true, item: parseLabourGroup(labourGroupFindStmt.get(id)) });
+});
+
+// 调整分组顺序（目前用于快速切换选项排序）
+app.post('/api/labour/groups/reorder', requireLabourAccess, (req, res) => {
+  const body = req.body || {};
+  const type = String(body.type || '').trim();
+  if (!LABOUR_GROUP_TYPES.includes(type)) {
+    return res.status(400).json({ success: false, message: '分组类型不正确' });
+  }
+  const ids = (Array.isArray(body.ids) ? body.ids : [])
+    .map(v => parseInt(v, 10))
+    .filter(v => Number.isFinite(v));
+  if (!ids.length) return res.status(400).json({ success: false, message: '缺少排序列表' });
+  const now = Date.now();
+  const tx = db.transaction(list => {
+    list.forEach((id, idx) => labourGroupSortStmt.run(idx + 1, now, id, type));
+  });
+  tx(ids);
+  res.json({ success: true });
 });
 
 // 删除分组
@@ -4067,6 +4103,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  GET    /api/labour/groups        - 分组列表（需本机授权，姓名组/能力组/快速切换）`);
   console.log(`  POST   /api/labour/groups        - 新增分组（需本机授权，{type,name,data}）`);
   console.log(`  PUT    /api/labour/groups/:id    - 修改分组（需本机授权，{name,data}）`);
+  console.log(`  POST   /api/labour/groups/reorder - 分组排序（需本机授权，{type,ids[]}）`);
   console.log(`  DELETE /api/labour/groups/:id    - 删除分组（需本机授权）`);
   console.log(`  POST   /api/labour/group-query   - 姓名组批量查询（需本机授权，{names[]}，最多 30 人）`);
   console.log(`  GET    /api/labour/configs       - 一级能力配置（需本机授权，服务端缓存 10 分钟）`);

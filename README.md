@@ -12,6 +12,7 @@
 - **商品数据管理**：普通 / 散称两套数据集，字段为 条码 / 编码 / 名称 / **部门（`deptName`，可空、手工维护）**，支持增删改查、搜索分页、导入导出（JSON / Excel / CSV）、快照回滚。
 - **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；条码框下拉与商品名称框下拉（支持名称文本检索）也提供入口，选中候选即补录入库。补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
 - **导入黑名单**：条码 / 编码精确匹配、名称模糊匹配；命中项在**增量合并**时跳过（全量替换时忽略黑名单）。
+- **劳动能力管理**：按姓名 / 姓名组查询人员并勾选保存劳动能力，支持**等级能力**（如「边拣边播组包上限」）、常用能力置顶与其他能力折叠、能力组 / 快速切换规则（可配等级能力、可排序）、姓名组批量应用；修改明细写入 `labour_logs`，可在数据管理页查看。需本机授权（四位识别码）。
 - **公告系统**：多公告，支持顶部横幅与强提醒弹窗，可上传图片。
 - **统计与日志**：使用量看板，访问 / 操作 / 错误三类日志按天轮转并可检索。
 - **版本更新推送**：SSE 实时推送 + 45 秒轮询兜底，提示用户刷新加载新版本。
@@ -148,7 +149,7 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/stats` | 统计总览 |
 | GET | `/api/stats/barcode-records` | 条码生成记录（鉴权，分页，`?type=standard|weight|time|zcode` 可按类型筛选） |
 | GET | `/api/stats/query-records` | 库存/补货/移库/流水查询明细（鉴权，分页，`?type=stock|replenish|move|flow&keyword=`；含授权识别码 `device_code` 与备注 `device_remark`） |
-| GET/PUT | `/api/features` | 功能开关：GET 公开读取，PUT 需鉴权；`{stockQuery, replenishQuery, moveQuery, flowQuery}` |
+| GET/PUT | `/api/features` | 功能开关：GET 公开读取，PUT 需鉴权；`{stockQuery, replenishQuery, moveQuery, flowQuery, labourQuery}` |
 | POST | `/api/device-auth/claim` | 申请/获取本机四位识别码（公开，`{deviceId}`；同一设备重复调用返回同一个码） |
 | GET | `/api/device-auth/status` | 查询本机授权状态（公开，`?deviceId=`，首页每 3 秒轮询） |
 | GET | `/api/device-auth/list` | 本机授权列表（鉴权，含识别码 / 状态 / 备注 / 申请时间 / IP） |
@@ -165,19 +166,23 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/labour/query` | 劳动能力人员查询（需本机授权，`?name=&pageNo=&pageSize=`；IP 限流 1 次/5 秒） |
 | GET | `/api/labour/groups` | 分组列表（需本机授权，返回姓名组 / 能力组 / 快速切换规则） |
 | POST | `/api/labour/groups` | 新增分组（需本机授权，`{type:'name'\|'cap'\|'switch', name, data}`） |
-| PUT | `/api/labour/groups/:id` | 修改分组（需本机授权，`{name, data}`） |
+| PUT | `/api/labour/groups/:id` | 修改分组（需本机授权，`{name, data}`；`data` 可含等级能力 `levels`） |
+| POST | `/api/labour/groups/reorder` | 分组排序（需本机授权，`{type:'switch', ids:[...]}`，按数组顺序重写 `sort`；快速切换选项上移/下移使用） |
 | DELETE | `/api/labour/groups/:id` | 删除分组（需本机授权） |
 | POST | `/api/labour/group-query` | 姓名组批量查询（需本机授权，`{names:[...]}`，最多 30 人；服务端串行查询并按姓名缓存 3 分钟） |
 | GET | `/api/labour/configs` | 一级能力配置（需本机授权，服务端缓存 10 分钟，`?refresh=1` 强制刷新） |
 | POST | `/api/labour/sub-capacities` | 批量查询子能力（需本机授权，`{codes:[...]}`） |
 | POST | `/api/labour/capacity/:laborId` | 保存某人的劳动能力（需本机授权，`{capacities:[...]}`） |
 | POST | `/api/labour/capacity-batch` | 批量保存劳动能力（需本机授权，`{items:[{laborId,capacities}]}`，最多 30 人/次；姓名组快速切换使用） |
+| GET | `/api/labour/level-configs` | 等级能力配置（需本机授权，如「边拣边播组包上限」及可选值；服务端缓存 10 分钟，`?refresh=1` 强制刷新） |
+| POST | `/api/labour/level-capacity/:laborId` | 保存某人的等级能力（需本机授权，`{levelCapacities:[{code,value:{name,value}}]}`；服务端按配置自动补齐 `name`） |
+| GET | `/api/labour/logs` | 劳动能力修改记录（鉴权，`?page=&pageSize=&keyword=`；含能力增删与等级变更明细） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
 
 ## 数据与持久化
 
-- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`query_logs`（库存/补货/移库/流水查询明细，含识别码与备注，上限 5000）、`device_auth`（本机授权，四位识别码 + 备注）、`labour_groups`（劳动能力分组：姓名组 / 能力组 / 快速切换规则）、`meta`（元数据）九张表。
+- 业务数据的唯一持久化层是 `backend/data.db`（SQLite，WAL 模式），包含 `products`（商品）、`blacklist`（导入黑名单）、`barcode_records`（生成记录，上限 5000）、`announcements`（公告）、`ums_records`（盒马 UMS 补录记录）、`query_logs`（库存/补货/移库/流水查询明细，含识别码与备注，上限 5000）、`device_auth`（本机授权，四位识别码 + 备注）、`labour_groups`（劳动能力分组：姓名组 / 能力组 / 快速切换规则）、`labour_logs`（劳动能力修改记录，上限 5000）、`meta`（元数据）十张表。
 - **首次启动**时若库中对应数据为空，会自动从 `backend/` 下的旧 JSON 导入（`products.json`、`products_s.json`、`*-blacklist.json`、`barcode-records.json`、`announcement.json`）；导入后这些 JSON 保留作为**回滚备份**，不再被写入。
 - 写操作同步落库（事务保证），查询仍走内存索引，因此响应速度不受数据库影响。
 - `stats.json`（使用量统计）与 `snapshots/*.json`（商品快照）仍为 JSON 文件；统计沿用 2 秒防抖 + `.tmp` rename 原子写。

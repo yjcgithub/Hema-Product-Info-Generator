@@ -488,18 +488,20 @@ input[type="password"]:focus {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
     flex: 1;
 }
 
 .quick-switch-btn {
-    height: 26px;
-    padding: 0 12px;
+    height: 22px;
+    padding: 0 8px;
     border: 1px solid #b7eb8f;
-    border-radius: 13px;
+    border-radius: 11px;
     background: #f6ffed;
     color: #389e0d;
-    font-size: 12px;
+    font-size: 11px;
+    line-height: 20px;
+    white-space: nowrap;
     cursor: pointer;
 }
 
@@ -608,6 +610,13 @@ input[type="password"]:focus {
     border-color: #ffa39e;
 }
 
+/* 排序按钮（快速切换规则上移/下移） */
+.group-row-actions button[data-switch-up],
+.group-row-actions button[data-switch-down] {
+    min-width: 30px;
+    padding: 0 6px;
+}
+
 .group-row-actions .danger:hover {
     background: #fff1f0;
 }
@@ -616,6 +625,37 @@ input[type="password"]:focus {
     display: flex;
     justify-content: flex-end;
     margin-top: 14px;
+}
+
+/* 确认弹窗（labour.js confirmLabour，替代 window.confirm） */
+.labour-confirm {
+    z-index: 1100;
+}
+
+.labour-confirm .confirm-modal {
+    max-width: 360px;
+}
+
+.labour-confirm .confirm-body {
+    margin: 6px 0 4px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #475569;
+    word-break: break-word;
+}
+
+.labour-confirm .modal-actions {
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.btn-danger {
+    background: #ff4d4f;
+    color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+    opacity: 0.9;
 }
 
 /* 版本更新弹窗（common.js 使用，劳动能力页未引入 style.css） */
@@ -882,6 +922,38 @@ input[type="password"]:focus {
     font-size: 12px;
     font-weight: 400;
     color: #8a94a6;
+}
+
+/* 「其他能力」分区标题可点击折叠 */
+.cap-section-toggle {
+    cursor: pointer;
+    user-select: none;
+}
+
+.cap-section-toggle:hover {
+    color: #1677ff;
+}
+
+.cap-section-level {
+    color: #1677ff;
+}
+
+/* 等级能力区嵌在能力列表中，占满整行 */
+.cap-list .level-cap-wrap {
+    grid-column: 1 / -1;
+    margin-top: 0;
+    padding: 10px 12px;
+    border: 1px solid #e8edf3;
+    border-radius: 9px;
+    background: #fff;
+}
+
+.cap-list .level-cap-wrap .level-cap-title {
+    display: none;
+}
+
+.level-cap-block {
+    margin-top: 10px;
 }
 
 .cap-item {
