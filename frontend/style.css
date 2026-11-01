@@ -813,6 +813,27 @@ input[type="text"]:focus { border-color: #6a79f5; }
     -webkit-overflow-scrolling: touch;
 }
 
+/* 查询中：保留上一次结果，仅在结果区叠加「查询中…」提示 */
+.stock-result.is-loading,
+.replenish-result.is-loading {
+    position: relative;
+    min-height: 56px;
+}
+
+.query-loading-mask {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.72);
+    color: #1890ff;
+    font-size: 13px;
+    pointer-events: none;
+}
+
 /* 补货单卡片：默认仅展示第一条，其余点击按钮展开 */
 .replenish-cards {
     display: flex;

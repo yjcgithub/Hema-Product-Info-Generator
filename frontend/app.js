@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
@@ -801,7 +801,7 @@ function openProductQueryModal(options) {
         unlockPageScroll();
     }
     overlay.querySelector('.btn-cancel').addEventListener('click', close);
-    overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+    // 点击空白处不关闭查询弹窗（仅「关闭」按钮 / Esc 可关闭）
     document.addEventListener('keydown', onEsc);
 
     if (typeof opts.init === 'function') opts.init(overlay, p);
@@ -810,6 +810,35 @@ function openProductQueryModal(options) {
 
 // ====== 库存查询：条码区「库存查询」按钮 → 弹窗展示 ======
 // 数据来源：后端 GET /api/products/ums-stock?input=<商品编码或条码>
+
+// 查询结果仅缓存「当前商品」的最近一次结果（内存，不持久化）：
+// 同商品再次打开时先展示上次结果，再重新请求；其他商品不展示上一商品的旧数据
+const lastQueryCache = { stock: null, replenish: null, move: null, flow: null };
+
+// 取出与当前商品匹配的缓存（不同商品返回 null，避免把 A 的结果显示到 B 上）
+function cachedFor(kind, key) {
+    const entry = lastQueryCache[kind];
+    return entry && entry.key === key ? entry : null;
+}
+
+// 查询中状态：保留已有结果，仅在结果区叠加「查询中…」遮罩
+function setQueryLoading(box, loading) {
+    if (!box) return;
+    let mask = box.querySelector('.query-loading-mask');
+    if (loading) {
+        box.classList.add('is-loading');
+        if (!mask) {
+            mask = document.createElement('div');
+            mask.className = 'query-loading-mask';
+            mask.textContent = '查询中…';
+            box.appendChild(mask);
+        }
+    } else {
+        box.classList.remove('is-loading');
+        if (mask && mask.parentNode) mask.parentNode.removeChild(mask);
+    }
+}
+
 function openStockQueryModal(product, relatedBarcodes) {
     const p = product || {};
     const query = String(p.code || p.barcode || '').trim();
@@ -817,23 +846,34 @@ function openStockQueryModal(product, relatedBarcodes) {
         showToast('缺少商品编码/条码，无法查询库存', 'error');
         return;
     }
+    const cached = cachedFor('stock', query);
     const overlay = openProductQueryModal({
         title: '库存查询',
         overlayId: '__stockModal__',
         product: p,
         relatedBarcodes,
-        bodyHtml: '<div class="stock-result">正在查询…</div>'
+        bodyHtml: '<div class="stock-result">' + (cached ? '' : '正在查询…') + '</div>'
     });
     if (!overlay) return;
 
     const resultBox = overlay.querySelector('.stock-result');
     const deptName = String(p.deptName == null ? '' : p.deptName).trim();
+    // 同一商品再次查询：先展示上次结果，等新数据返回后再替换
+    if (cached) {
+        renderStockResult(resultBox, cached.res, cached.deptName);
+        setQueryLoading(resultBox, true);
+    }
     fetch(API_BASE + '/products/ums-stock?input=' + encodeURIComponent(query), {
         headers: { 'X-Device-Id': deviceAuth.deviceId }
     })
         .then(parseJsonResponse)
-        .then(res => renderStockResult(resultBox, res, deptName))
+        .then(res => {
+            setQueryLoading(resultBox, false);
+            renderStockResult(resultBox, res, deptName);
+            if (res && res.success !== false) lastQueryCache.stock = { key: query, res: res, deptName: deptName };
+        })
         .catch(error => {
+            setQueryLoading(resultBox, false);
             resultBox.innerHTML = '<div class="stock-empty">查询失败：' + escapeHtml(error.message || '网络异常') + '</div>';
         });
 }
@@ -999,6 +1039,13 @@ function initReplenishQuery(root, product) {
     const queryBtn = root.querySelector('.rp-query-btn');
     if (!query || !resultBox || !queryBtn) return;
 
+    // 同一商品再次打开时先展示上一次查询结果（数据仍会重新请求）
+    const cached = cachedFor('replenish', query);
+    if (cached) {
+        resultBox.style.display = '';
+        renderReplenishResult(resultBox, cached.res);
+    }
+
     queryBtn.addEventListener('click', () => {
         const from = root.querySelector('.rp-from').value || todayDateStr();
         const to = root.querySelector('.rp-to').value || from;
@@ -1010,7 +1057,7 @@ function initReplenishQuery(root, product) {
         if (from > to) { resultBox.innerHTML = stockEmpty('开始日期不能晚于结束日期'); return; }
         if (!statuses.length) { resultBox.innerHTML = stockEmpty('请至少选择一个状态'); return; }
         queryBtn.disabled = true;
-        resultBox.innerHTML = '正在查询…';
+        setQueryLoading(resultBox, true);
         fetch(API_BASE + '/products/ums-replenish?input=' + encodeURIComponent(query) +
               '&from=' + encodeURIComponent(from) +
               '&to=' + encodeURIComponent(to) +
@@ -1018,8 +1065,15 @@ function initReplenishQuery(root, product) {
             headers: { 'X-Device-Id': deviceAuth.deviceId }
         })
             .then(parseJsonResponse)
-            .then(res => renderReplenishResult(resultBox, res))
-            .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
+            .then(res => {
+                setQueryLoading(resultBox, false);
+                renderReplenishResult(resultBox, res);
+                if (res && res.success !== false) lastQueryCache.replenish = { key: query, res: res };
+            })
+            .catch(err => {
+                setQueryLoading(resultBox, false);
+                resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常'));
+            })
             .finally(() => { queryBtn.disabled = false; });
     });
 }
@@ -1144,6 +1198,13 @@ function initMoveQuery(root, product) {
     const toLocInput = embed.querySelector('.mv-to-loc');
     if (!resultBox || !queryBtn) return;
 
+    // 同一商品再次打开时先展示上一次查询结果（数据仍会重新请求）
+    const cached = cachedFor('move', query);
+    if (cached) {
+        resultBox.style.display = '';
+        renderMoveResult(resultBox, cached.res);
+    }
+
     // 以 3 天为一个区间：改开始日期 → 结束=开始+2 天；改结束日期 → 开始=结束-2 天
     if (fromInput && toInput) {
         fromInput.addEventListener('change', () => {
@@ -1170,7 +1231,7 @@ function initMoveQuery(root, product) {
         resultBox.style.display = '';
         if (from > to) { resultBox.innerHTML = stockEmpty('开始日期不能晚于结束日期'); return; }
         queryBtn.disabled = true;
-        resultBox.innerHTML = '正在查询…';
+        setQueryLoading(resultBox, true);
         fetch(API_BASE + '/products/ums-move-records?input=' + encodeURIComponent(query) +
               '&from=' + encodeURIComponent(from) +
               '&to=' + encodeURIComponent(to) +
@@ -1179,8 +1240,15 @@ function initMoveQuery(root, product) {
             headers: { 'X-Device-Id': deviceAuth.deviceId }
         })
             .then(parseJsonResponse)
-            .then(res => renderMoveResult(resultBox, res))
-            .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
+            .then(res => {
+                setQueryLoading(resultBox, false);
+                renderMoveResult(resultBox, res);
+                if (res && res.success !== false) lastQueryCache.move = { key: query, res: res };
+            })
+            .catch(err => {
+                setQueryLoading(resultBox, false);
+                resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常'));
+            })
             .finally(() => { queryBtn.disabled = false; });
     });
 }
@@ -1440,6 +1508,13 @@ function initFlowQuery(root, product) {
     const planSelect = embed.querySelector('.fl-plan-type');
     if (!resultBox || !queryBtn) return;
 
+    // 同一商品再次打开时先展示上一次查询结果（数据仍会重新请求）
+    const cached = cachedFor('flow', query);
+    if (cached) {
+        resultBox.style.display = '';
+        renderFlowResult(resultBox, cached.res);
+    }
+
     queryBtn.addEventListener('click', () => {
         const from = (fromInput && fromInput.value) || todayDateStr();
         const to = (toInput && toInput.value) || from;
@@ -1450,7 +1525,7 @@ function initFlowQuery(root, product) {
         resultBox.style.display = '';
         if (from > to) { resultBox.innerHTML = stockEmpty('开始日期不能晚于结束日期'); return; }
         queryBtn.disabled = true;
-        resultBox.innerHTML = '正在查询…';
+        setQueryLoading(resultBox, true);
         fetch(API_BASE + '/products/ums-flow-records?input=' + encodeURIComponent(query) +
               '&from=' + encodeURIComponent(from) +
               '&to=' + encodeURIComponent(to) +
@@ -1461,8 +1536,15 @@ function initFlowQuery(root, product) {
             headers: { 'X-Device-Id': deviceAuth.deviceId }
         })
             .then(parseJsonResponse)
-            .then(res => renderFlowResult(resultBox, res))
-            .catch(err => { resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常')); })
+            .then(res => {
+                setQueryLoading(resultBox, false);
+                renderFlowResult(resultBox, res);
+                if (res && res.success !== false) lastQueryCache.flow = { key: query, res: res };
+            })
+            .catch(err => {
+                setQueryLoading(resultBox, false);
+                resultBox.innerHTML = stockEmpty('查询失败：' + (err.message || '网络异常'));
+            })
             .finally(() => { queryBtn.disabled = false; });
     });
 }

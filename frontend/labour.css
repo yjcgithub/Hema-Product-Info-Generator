@@ -454,6 +454,33 @@ input[type="password"]:focus {
     background: #f6ffed;
 }
 
+/* 批量应用进度 */
+.switch-progress {
+    flex-basis: 100%;
+    margin-top: 2px;
+}
+
+.switch-progress-track {
+    height: 6px;
+    border-radius: 3px;
+    background: #e6f4d7;
+    overflow: hidden;
+}
+
+.switch-progress-fill {
+    width: 0;
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #52c41a, #95de64);
+    transition: width 0.25s ease;
+}
+
+.switch-progress-text {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #4b5563;
+}
+
 .switch-pickers {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -969,6 +996,25 @@ input[type="password"]:focus {
     background: #f8fcff;
 }
 
+/* 保存成功后高亮本次变更的能力与等级能力 */
+.cap-item.changed {
+    border-color: #faad14;
+    box-shadow: 0 0 0 3px rgba(250, 173, 20, 0.15);
+    animation: capChangedFlash 0.8s ease;
+}
+
+@keyframes capChangedFlash {
+    from { background: #fff1b8; }
+    to { background: #fff; }
+}
+
+.level-cap-row.changed {
+    margin: 0 -8px 8px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #fffbe6;
+}
+
 .cap-item.locked {
     background: #fafafa;
 }
@@ -1397,4 +1443,32 @@ input[type="password"]:focus {
     .auth-card {
         margin: 16px auto;
     }
+}
+
+/* Toast 提示（common.js showToast 使用， labour 页未引入 style.css） */
+.toast {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 12px 24px;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 14px;
+    z-index: 9999;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    animation: toastIn 0.3s ease;
+    max-width: 90vw;
+    box-sizing: border-box;
+    text-align: center;
+    word-break: break-word;
+}
+
+.toast.success { background: #52c41a; }
+.toast.error { background: #ff4d4f; }
+.toast.warning { background: #faad14; }
+
+@keyframes toastIn {
+    from { opacity: 0; transform: translate(-50%, -10px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
 }

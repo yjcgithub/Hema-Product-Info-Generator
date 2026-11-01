@@ -22,6 +22,8 @@ const state = {
     levelConfigs: [],        // 等级能力配置（如「边拣边播组包上限」可选值）
     levelSelected: {},       // code -> { value, name }（编辑中的选择）
     othersOpen: false,      // 「其他能力」是否展开（默认折叠）
+    changedCaps: {},        // 保存成功后需高亮的能力 code（临时）
+    changedLevels: {},      // 保存成功后需高亮的等级能力 code（临时）
     groupMode: false,       // true = 当前列表来自姓名组批量查询（不分页）
     activeGroupName: ''     // 当前查询的姓名组
 };
@@ -53,6 +55,9 @@ const dom = {
     groupSwitchBar: document.getElementById('groupSwitchBar'),
     groupSwitchButtons: document.getElementById('groupSwitchButtons'),
     groupSwitchStatus: document.getElementById('groupSwitchStatus'),
+    groupSwitchProgress: document.getElementById('groupSwitchProgress'),
+    groupSwitchProgressFill: document.getElementById('groupSwitchProgressFill'),
+    groupSwitchProgressText: document.getElementById('groupSwitchProgressText'),
     nameGroupModal: document.getElementById('nameGroupModal'),
     groupNameInput: document.getElementById('groupNameInput'),
     groupNamesInput: document.getElementById('groupNamesInput'),
@@ -234,6 +239,20 @@ function loadConfigs() {
         });
 }
 
+// 关闭编辑器并清空编辑态（重新查询后避免残留上一个人的编辑内容）
+function closeEditor() {
+    state.editing = null;
+    state.selected = {};
+    state.subOpen = {};
+    state.subOptions = {};
+    state.subFetched = {};
+    state.levelSelected = {};
+    clearSavedChanges();
+    dom.editor.style.display = 'none';
+    dom.editorMsg.textContent = '';
+    dom.editorMsg.className = 'msg';
+}
+
 // ====== 人员查询 ======
 function searchPeople(resetPage) {
     const name = dom.nameInput.value.trim();
@@ -253,11 +272,13 @@ function searchPeople(resetPage) {
             if (!data.success) throw new Error(data.message || '查询失败');
             state.people = data.items || [];
             state.totalPage = (data.page && data.page.totalPage) || 1;
+            closeEditor();
             renderPeople();
             dom.queryStatus.textContent = '共 ' + ((data.page && data.page.totalCount) || state.people.length) + ' 人';
         })
         .catch(function(err) {
             state.people = [];
+            closeEditor();
             renderPeople();
             dom.queryStatus.textContent = '查询失败：' + (err.message || '未知错误');
         })
@@ -270,7 +291,10 @@ function updateGroupSwitchBar() {
     if (!dom.groupSwitchBar) return;
     const show = state.groupMode && state.people.length > 0 && switchRules.length > 0;
     dom.groupSwitchBar.style.display = show ? '' : 'none';
-    if (!show) dom.groupSwitchStatus.textContent = '';
+    if (!show) {
+        dom.groupSwitchStatus.textContent = '';
+        hideGroupSwitchProgress();
+    }
 }
 
 function renderPeople() {
@@ -685,6 +709,7 @@ function queryNameGroup(id) {
                 names: group.names,
                 members: group.members || []
             }).catch(function() { /* 工号回写失败不阻塞展示 */ });
+            closeEditor();
             renderPeople();
             const parts = ['组「' + group.name + '」共 ' + state.people.length + ' 人'];
             if (rawItems.length > state.people.length) {
@@ -698,6 +723,7 @@ function queryNameGroup(id) {
         })
         .catch(function(err) {
             state.people = [];
+            closeEditor();
             renderPeople();
             dom.queryStatus.textContent = '查询失败：' + (err.message || '未知错误');
         })
@@ -1403,28 +1429,66 @@ function applyRuleToCapacities(capacities, rule) {
     return result;
 }
 
-// 批量保存接口一次最多 30 人，超出自动分批
-function sendCapacityBatch(items) {
-    if (!items.length) return Promise.resolve([]);
-    const chunk = items.slice(0, 30);
-    return apiFetch('/labour/capacity-batch', { method: 'POST', body: { items: chunk } })
-        .then(function(data) {
-            if (!data.success) throw new Error(data.message || '应用失败');
-            return sendCapacityBatch(items.slice(30)).then(function(rest) {
-                return (data.results || []).concat(rest);
-            });
+// ====== 批量应用进度 ======
+function sleep(ms) {
+    return new Promise(function(resolve) { setTimeout(resolve, ms); });
+}
+
+function showGroupSwitchProgress(done, total, label) {
+    if (!dom.groupSwitchProgress) return;
+    if (!total) {
+        hideGroupSwitchProgress();
+        return;
+    }
+    const pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
+    dom.groupSwitchProgress.style.display = '';
+    dom.groupSwitchProgressFill.style.width = pct + '%';
+    dom.groupSwitchProgressText.textContent = (label || '正在应用') + ' ' + done + ' / ' + total + '（' + pct + '%）';
+}
+
+function hideGroupSwitchProgress() {
+    if (!dom.groupSwitchProgress) return;
+    dom.groupSwitchProgress.style.display = 'none';
+    dom.groupSwitchProgressFill.style.width = '0';
+    dom.groupSwitchProgressText.textContent = '';
+}
+
+// 逐人提交批量保存接口，便于实时上报进度；两次请求之间保持 800–1600ms 节奏
+function sendCapacityBatchWithProgress(items, onProgress) {
+    const results = [];
+    return items.reduce(function(chain, item, idx) {
+        return chain.then(function() {
+            return apiFetch('/labour/capacity-batch', { method: 'POST', body: { items: [item] } })
+                .then(function(data) {
+                    if (!data.success) throw new Error(data.message || '应用失败');
+                    (data.results || []).forEach(function(r) { results.push(r); });
+                })
+                .catch(function(err) {
+                    results.push({ laborId: item.laborId, success: false, message: err.message || '应用失败' });
+                })
+                .then(function() {
+                    if (onProgress) onProgress(idx + 1, items.length, item.name || '');
+                    if (idx < items.length - 1) return sleep(800 + Math.floor(Math.random() * 801));
+                    return null;
+                });
         });
+    }, Promise.resolve()).then(function() {
+        return results;
+    });
 }
 
 // 批量写入等级能力（逐个人员调用等级能力保存接口）
-function applyLevelsToPeople(people, levels) {
+function applyLevelsToPeople(people, levels, onProgress) {
     const codes = Object.keys(levels || {});
     if (!codes.length || !people.length) return Promise.resolve({ ok: 0, failed: [] });
     let ok = 0;
     const failed = [];
-    return people.reduce(function(chain, person) {
+    return people.reduce(function(chain, person, idx) {
         return chain.then(function() {
-            if (!person.laborId) return null;
+            if (!person.laborId) {
+                if (onProgress) onProgress(idx + 1, people.length, person.name || '');
+                return null;
+            }
             const items = codes.map(function(code) {
                 const lv = levels[code];
                 return { code: code, value: { name: lv.name || String(lv.value), value: String(lv.value) } };
@@ -1456,6 +1520,9 @@ function applyLevelsToPeople(people, levels) {
                 })
                 .catch(function(err) {
                     failed.push((person.name || person.laborId) + '（' + (err.message || '保存失败') + '）');
+                })
+                .then(function() {
+                    if (onProgress) onProgress(idx + 1, people.length, person.name || '');
                 });
         });
     }, Promise.resolve()).then(function() {
@@ -1486,7 +1553,6 @@ function doApplySwitchRuleToGroup(rule) {
     dom.groupSwitchStatus.textContent = '正在应用…';
     const buttons = dom.groupSwitchButtons.querySelectorAll('button');
     Array.prototype.forEach.call(buttons, function(b) { b.disabled = true; });
-
     const neededSubs = Object.keys(rule.onSubs || {});
     ensureSubOptions(neededSubs)
         .then(function() {
@@ -1507,7 +1573,9 @@ function doApplySwitchRuleToGroup(rule) {
                     before: capacitiesToPayload(person.capacities || [])
                 });
             });
-            return sendCapacityBatch(items).then(function(results) {
+            return sendCapacityBatchWithProgress(items, function(done, total, personName) {
+                showGroupSwitchProgress(done, total, '正在应用能力' + (personName ? '（' + personName + '）' : ''));
+            }).then(function(results) {
                 let ok = 0;
                 const failed = [];
                 const succeeded = [];
@@ -1524,16 +1592,30 @@ function doApplySwitchRuleToGroup(rule) {
                         failed.push(name + (r.message ? '（' + r.message + '）' : ''));
                     }
                 });
-                return applyLevelsToPeople(succeeded, rule.levels).then(function(levelResult) {
-                    renderPeople();
-                    const levelFailed = levelResult.failed || [];
-                    dom.groupSwitchStatus.textContent = '已应用 ' + ok + ' / ' + results.length +
-                        (failed.length ? '，失败：' + failed.join('、') : '') +
-                        (levelFailed.length ? '；等级能力失败：' + levelFailed.join('、') : '');
+                const hasLevels = Object.keys(rule.levels || {}).length > 0;
+                if (!hasLevels || !succeeded.length) return { ok: ok, total: results.length, failed: failed, levelFailed: [] };
+                showGroupSwitchProgress(0, succeeded.length, '正在应用等级能力');
+                return applyLevelsToPeople(succeeded, rule.levels, function(done, total, personName) {
+                    showGroupSwitchProgress(done, total, '正在应用等级能力' + (personName ? '（' + personName + '）' : ''));
+                }).then(function(levelResult) {
+                    return {
+                        ok: ok,
+                        total: results.length,
+                        failed: failed,
+                        levelFailed: levelResult.failed || []
+                    };
                 });
             });
         })
+        .then(function(summary) {
+            hideGroupSwitchProgress();
+            renderPeople();
+            dom.groupSwitchStatus.textContent = '已应用 ' + summary.ok + ' / ' + summary.total +
+                (summary.failed.length ? '，失败：' + summary.failed.join('、') : '') +
+                (summary.levelFailed.length ? '；等级能力失败：' + summary.levelFailed.join('、') : '');
+        })
         .catch(function(err) {
+            hideGroupSwitchProgress();
             dom.groupSwitchStatus.textContent = '应用失败：' + (err.message || '未知错误');
         })
         .finally(function() {
@@ -1551,6 +1633,7 @@ function openEditor(person) {
     state.subOptions = {};
     state.subFetched = {};
     state.catalogMap = {};
+    clearSavedChanges();
 
     const catalog = [];
     state.configs.forEach(function(c) {
@@ -1669,7 +1752,8 @@ function capItemHtml(c) {
             subs = subChipsHtml(c);
         }
     }
-    return '<div class="cap-item' + (checked ? ' checked' : '') + (locked ? ' locked' : '') + '">' +
+    return '<div class="cap-item' + (checked ? ' checked' : '') + (locked ? ' locked' : '') +
+        (state.changedCaps[c.code] ? ' changed' : '') + '">' +
         '<div class="cap-row">' +
             '<label class="cap-head">' +
                 '<input type="checkbox" class="cap-check" data-code="' + escapeHtml(c.code) + '"' +
@@ -1967,6 +2051,7 @@ function applyLevelSelect(select, target) {
 
 function levelCapsHtml(target, scope) {
     const chosen = target || state.levelSelected;
+    const highlight = chosen === state.levelSelected ? state.changedLevels : null;
     const scopeAttr = scope ? ' data-level-scope="' + escapeHtml(scope) + '"' : '';
     return '<div class="level-cap-wrap">' + (state.levelConfigs || []).map(function(cfg) {
         const sel = chosen[cfg.code];
@@ -1974,7 +2059,7 @@ function levelCapsHtml(target, scope) {
             const selected = sel && String(sel.value) === String(v.value) ? ' selected' : '';
             return '<option value="' + escapeHtml(v.value) + '"' + selected + '>' + escapeHtml(v.name) + '</option>';
         }));
-        return '<div class="level-cap-row">' +
+        return '<div class="level-cap-row' + (highlight && highlight[cfg.code] ? ' changed' : '') + '">' +
             '<label class="level-cap-name">' + escapeHtml(cfg.name) + '</label>' +
             '<select class="level-cap-select" data-level-code="' + escapeHtml(cfg.code) + '"' + scopeAttr + '>' +
                 options.join('') + '</select>' +
@@ -2017,6 +2102,68 @@ function applyLevelSelection() {
     state.editing.levelCapacities = Object.keys(map).map(function(k) { return map[k]; });
 }
 
+// ====== 保存成功后的变更高亮 ======
+let changeHighlightTimer = null;
+
+function snapshotCapacityState(list) {
+    const out = {};
+    (list || []).forEach(function(c) {
+        if (!c || !c.code) return;
+        out[c.code] = (c.subCapacities || []).map(function(s) { return s.code; }).sort().join('|');
+    });
+    return out;
+}
+
+// 对比保存前后的能力（含子能力），返回发生变化的能力 code
+function diffCapacityState(before, after) {
+    const changed = {};
+    Object.keys(after || {}).forEach(function(code) {
+        if (!Object.prototype.hasOwnProperty.call(before || {}, code) || before[code] !== after[code]) changed[code] = true;
+    });
+    Object.keys(before || {}).forEach(function(code) {
+        if (!Object.prototype.hasOwnProperty.call(after || {}, code) || before[code] !== after[code]) changed[code] = true;
+    });
+    return changed;
+}
+
+// 对比保存前后的等级能力选择，返回发生变化的能力 code
+function diffLevelCodes(beforeList) {
+    const before = {};
+    (beforeList || []).forEach(function(l) {
+        if (!l.code) return;
+        before[l.code] = l.value ? String(l.value.value) : '';
+    });
+    const changed = {};
+    (state.levelConfigs || []).forEach(function(cfg) {
+        const sel = state.levelSelected[cfg.code];
+        const value = sel && sel.value != null ? String(sel.value) : '';
+        if (String(before[cfg.code] || '') !== value) changed[cfg.code] = true;
+    });
+    return changed;
+}
+
+function markSavedChanges(capCodes, levelCodes) {
+    state.changedCaps = capCodes || {};
+    state.changedLevels = levelCodes || {};
+    if (state.editing) renderCapList();
+    if (changeHighlightTimer) clearTimeout(changeHighlightTimer);
+    changeHighlightTimer = setTimeout(function() {
+        changeHighlightTimer = null;
+        state.changedCaps = {};
+        state.changedLevels = {};
+        if (state.editing) renderCapList();
+    }, 3000);
+}
+
+function clearSavedChanges() {
+    if (changeHighlightTimer) {
+        clearTimeout(changeHighlightTimer);
+        changeHighlightTimer = null;
+    }
+    state.changedCaps = {};
+    state.changedLevels = {};
+}
+
 function saveCapacities() {
     if (!state.editing) return;
     let payload;
@@ -2030,7 +2177,12 @@ function saveCapacities() {
     dom.saveBtn.disabled = true;
     dom.saveBtn.textContent = '保存中...';
     dom.editorMsg.textContent = '';
+    dom.editorMsg.className = 'msg';
+    clearSavedChanges();
     const levelPayload = buildLevelPayload();
+    const beforeCaps = snapshotCapacityState(state.editing.capacities || []);
+    const beforeLevelList = (state.editing.levelCapacities || []).slice();
+    let changedLevels = {};
     apiFetch('/labour/capacity/' + encodeURIComponent(state.editing.laborId), {
         method: 'POST',
         body: {
@@ -2075,13 +2227,14 @@ function saveCapacities() {
             })
                 .then(function(ld) {
                     if (!ld.success) throw new Error('劳动能力已保存，等级能力保存失败：' + (ld.message || '未知错误'));
+                    changedLevels = diffLevelCodes(beforeLevelList);
                     applyLevelSelection();
                     return null;
                 });
         })
         .then(function() {
-            dom.editorMsg.textContent = '保存成功';
-            dom.editorMsg.className = 'msg success';
+            // 保留编辑器，高亮本次变更的能力与等级能力；成功提示改用 toast
+            markSavedChanges(diffCapacityState(beforeCaps, snapshotCapacityState(payload)), changedLevels);
             showToast('劳动能力已保存', 'success');
         })
         .catch(function(err) {
@@ -2305,10 +2458,7 @@ function bindEvents() {
         if (delBtn) deleteSwitchRule(parseInt(delBtn.getAttribute('data-switch-del'), 10));
     });
     dom.saveBtn.addEventListener('click', saveCapacities);
-    dom.cancelBtn.addEventListener('click', function() {
-        dom.editor.style.display = 'none';
-        state.editing = null;
-    });
+    dom.cancelBtn.addEventListener('click', closeEditor);
 }
 
 document.addEventListener('DOMContentLoaded', function() {
