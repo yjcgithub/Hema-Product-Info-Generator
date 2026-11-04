@@ -16,11 +16,20 @@
  */
 const LABOUR_BASE = (process.env.UMS_LABOUR_BASE || 'https://atp-middleware.hemaos.com/portalApi').replace(/\/+$/, '');
 const LABOUR_ORIGIN = process.env.UMS_LABOUR_ORIGIN || 'https://portalpro.hemaos.com';
+// UMS 用户中心：仅用于姓名联想（queryByFuzzyText），实际劳动能力查询仍走 LABOUR_BASE
+const USER_BASE = (process.env.UMS_USER_BASE || 'https://ums.hemaos.com').replace(/\/+$/, '');
+const USER_ORIGIN = process.env.UMS_USER_ORIGIN || USER_BASE;
 const COOKIE_URL = process.env.UMS_COOKIE_URL || 'https://api.yjmc.xyz/hpe/api/ums/cookie';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 10000;
-// 配置类数据缓存时间：尽量减少对上游的重复请求
-const CACHE_TTL_MS = 10 * 60 * 1000;
+
+// 配置类数据（一级能力 / 等级能力 / 子能力）每天只获取一次：
+// 当天内复用缓存，跨天后（本地日期变化）首次请求再拉取；?refresh=1 可强制刷新
+function isSameLocalDay(ts) {
+  const a = new Date(ts);
+  const b = new Date();
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
 
 let cachedCookies = null; // [主账号 cookie, 备用账号 cookie]
 let configsCache = { at: 0, items: null };
@@ -29,6 +38,8 @@ const subCapacityCache = new Map(); // parentCode -> { at, items }
 // 按姓名查询的短时缓存：姓名组批量查询时避免重复打上游
 const personCache = new Map(); // name -> { at, items }
 const NAME_CACHE_TTL_MS = 3 * 60 * 1000;
+// 姓名联想缓存：输入过程中会反复请求，短时缓存减少上游调用
+const userCache = new Map(); // keyword -> { at, items }
 const GROUP_QUERY_MAX = 30;
 const GROUP_QUERY_DELAY_MS = 250;
 
@@ -67,11 +78,12 @@ async function getCookies(force) {
 }
 
 /**
- * 调用 labour 上游接口
+ * 调用上游接口（可指定完整 URL 与 Origin）
  * @returns {Promise<{ok:boolean, data?:any, message?:string, reason?:string}>}
  */
-async function request(path, method, body) {
-  let lastError = '劳动能力接口请求失败';
+async function requestUrl(url, origin, method, body, label) {
+  const name = label || '劳动能力接口';
+  let lastError = `${name}请求失败`;
   let lastReason = 'api';
   for (let attempt = 0; attempt < 2; attempt++) {
     let cookies;
@@ -88,8 +100,8 @@ async function request(path, method, body) {
       const headers = {
         accept: 'application/json, text/plain, */*',
         Cookie: cookie,
-        Origin: LABOUR_ORIGIN,
-        Referer: `${LABOUR_ORIGIN}/`,
+        Origin: origin,
+        Referer: `${origin}/`,
         'User-Agent': UA
       };
       if (body !== undefined) headers['content-type'] = 'application/json;charset=UTF-8';
@@ -97,26 +109,26 @@ async function request(path, method, body) {
 
       let res;
       try {
-        res = await fetchWithTimeout(LABOUR_BASE + path, {
+        res = await fetchWithTimeout(url, {
           method: method || 'GET',
           headers: headers,
           body: body === undefined ? undefined : JSON.stringify(body),
           redirect: 'manual'
         });
       } catch (err) {
-        lastError = `请求劳动能力接口失败：${err.message}`;
+        lastError = `请求${name}失败：${err.message}`;
         lastReason = 'network';
         continue;
       }
 
       if ([301, 302, 303, 307, 308, 401, 403].includes(res.status)) {
         cachedCookies = null;
-        lastError = '劳动能力接口未登录（登录态缺失或已过期）';
+        lastError = `${name}未登录（登录态缺失或已过期）`;
         lastReason = 'auth';
         continue;
       }
       if (!res.ok) {
-        lastError = `劳动能力接口 HTTP ${res.status}`;
+        lastError = `${name} HTTP ${res.status}`;
         lastReason = 'http';
         continue;
       }
@@ -127,12 +139,12 @@ async function request(path, method, body) {
         data = JSON.parse(text);
       } catch (e) {
         cachedCookies = null;
-        lastError = '劳动能力接口返回非 JSON（可能登录态已失效）';
+        lastError = `${name}返回非 JSON（可能登录态已失效）`;
         lastReason = 'parse';
         continue;
       }
       if (data && data.success === false) {
-        lastError = data.message || data.msgInfo || '劳动能力接口返回失败';
+        lastError = data.message || data.msgInfo || `${name}返回失败`;
         lastReason = 'api';
         continue;
       }
@@ -142,15 +154,20 @@ async function request(path, method, body) {
   return { ok: false, reason: lastReason, message: lastError };
 }
 
+async function request(path, method, body) {
+  return requestUrl(LABOUR_BASE + path, LABOUR_ORIGIN, method, body);
+}
+
 /**
  * 按姓名分页查询人员
- * @param {{nameLike?:string, pageNo?:number, pageSize?:number}} opts
+ * @param {{nameLike?:string, pageNo?:number, pageSize?:number, includeInactive?:boolean}} opts
  */
 async function queryLabours(opts) {
   const options = opts || {};
   const pageNo = Math.max(1, parseInt(options.pageNo, 10) || 1);
   const pageSize = Math.max(1, Math.min(50, parseInt(options.pageSize, 10) || 20));
   const nameLike = String(options.nameLike == null ? '' : options.nameLike).trim();
+  const includeInactive = options.includeInactive === true;
 
   const body = { pageNo: pageNo, pageSize: pageSize };
   if (nameLike) body.nameLike = nameLike;
@@ -161,8 +178,8 @@ async function queryLabours(opts) {
   const payload = result.data && result.data.data ? result.data.data : {};
   const page = payload.page || {};
   const list = Array.isArray(payload.data) ? payload.data : [];
-  // 能力管理不加载 INACTIVE（离职/停用）人员
-  const items = list.map(it => ({
+  // 默认不加载 INACTIVE（离职/停用）人员
+  const mapped = list.map(it => ({
     id: it.id == null ? '' : it.id,
     laborId: it.laborId || '',
     laborType: it.laborType || '',
@@ -214,7 +231,10 @@ async function queryLabours(opts) {
         name: v.name == null ? '' : String(v.name)
       }))
     })).filter(g => g.code)
-  })).filter(it => String(it.workStatus || '').toUpperCase() !== 'INACTIVE');
+  }));
+
+  // 默认不加载 INACTIVE（离职/停用）人员；前端「显示离职人员」开启时保留
+  const items = mapped.filter(it => includeInactive || String(it.workStatus || '').toUpperCase() !== 'INACTIVE');
 
   return {
     ok: true,
@@ -224,15 +244,16 @@ async function queryLabours(opts) {
       totalCount: page.totalCount == null ? items.length : page.totalCount,
       totalPage: page.totalPage || 1
     },
+    hiddenInactive: mapped.length - items.length,
     items: items
   };
 }
 
 /**
- * 一级能力配置（仅 canConfig=true），10 分钟内复用缓存
+ * 一级能力配置（仅 canConfig=true），当天内复用缓存
  */
 async function getAllConfigs(force) {
-  if (!force && configsCache.items && Date.now() - configsCache.at < CACHE_TTL_MS) {
+  if (!force && configsCache.items && isSameLocalDay(configsCache.at)) {
     return { ok: true, items: configsCache.items, cached: true };
   }
   const result = await request('/laborCapacity/getAllConfigs', 'GET');
@@ -253,10 +274,10 @@ async function getAllConfigs(force) {
 }
 
 /**
- * 等级能力配置（如「边拣边播组包上限」的可选值），10 分钟内复用缓存
+ * 等级能力配置（如「边拣边播组包上限」的可选值），当天内复用缓存
  */
 async function getAllLevelConfigs(force) {
-  if (!force && levelConfigsCache.items && Date.now() - levelConfigsCache.at < CACHE_TTL_MS) {
+  if (!force && levelConfigsCache.items && isSameLocalDay(levelConfigsCache.at)) {
     return { ok: true, items: levelConfigsCache.items, cached: true };
   }
   const result = await request('/laborCapacity/getAllLevelConfigs', 'GET');
@@ -283,7 +304,7 @@ async function getAllLevelConfigs(force) {
 }
 
 /**
- * 批量查询子能力（父能力 code 数组），按父 code 缓存 10 分钟
+ * 批量查询子能力（父能力 code 数组），按父 code 当天缓存
  * @param {string[]} codes
  */
 async function getSubCapacities(codes) {
@@ -294,7 +315,7 @@ async function getSubCapacities(codes) {
   const missing = [];
   parents.forEach(code => {
     const hit = subCapacityCache.get(code);
-    if (hit && Date.now() - hit.at < CACHE_TTL_MS) map[code] = hit.items;
+    if (hit && isSameLocalDay(hit.at)) map[code] = hit.items;
     else missing.push(code);
   });
   if (!missing.length) return { ok: true, map: map, cached: true };
@@ -376,11 +397,42 @@ async function saveLevelCapacities(laborId, items) {
 }
 
 /**
+ * 姓名联想：调用 UMS 用户中心 queryByFuzzyText，仅返回姓名/账号用于输入提示，
+ * 不参与实际的劳动能力查询。
+ * @param {string} keyword
+ */
+async function queryUsersByName(keyword) {
+  const name = String(keyword == null ? '' : keyword).trim();
+  if (!name) return { ok: true, items: [] };
+  const hit = userCache.get(name);
+  if (hit && Date.now() - hit.at < NAME_CACHE_TTL_MS) return { ok: true, items: hit.items };
+
+  const url = USER_BASE + '/base/userManager/queryByFuzzyText.json?fuzzyText=' + encodeURIComponent(name);
+  const result = await requestUrl(url, USER_ORIGIN, 'GET', undefined, 'UMS 用户接口');
+  if (!result.ok) return result;
+
+  const data = result.data || {};
+  const list = Array.isArray(data.info) ? data.info : [];
+  const items = list.map(it => ({
+    code: String((it && it.code) || ''),
+    key: String((it && it.key) || ''),
+    name: String((it && it.value) || ''),
+    disable: it && it.disable === true
+  })).filter(it => it.name);
+
+  userCache.set(name, { at: Date.now(), items: items });
+  // 简单上限，避免长时间运行占用过多内存
+  if (userCache.size > 200) userCache.delete(userCache.keys().next().value);
+  return { ok: true, items: items };
+}
+
+/**
  * 按姓名组批量查询人员：逐个姓名串行查询（上游只支持 nameLike），
  * 命中同名优先，未命中同名时退回模糊结果；按 laborId 去重。
  * @param {string[]} names
+ * @param {boolean} [includeInactive] 是否包含离职（INACTIVE）人员
  */
-async function queryByNames(names) {
+async function queryByNames(names, includeInactive) {
   const list = Array.from(new Set((Array.isArray(names) ? names : [])
     .map(n => String(n == null ? '' : n).trim())
     .filter(Boolean)));
@@ -396,18 +448,20 @@ async function queryByNames(names) {
 
   for (let i = 0; i < list.length; i++) {
     const name = list[i];
+    // 缓存按「姓名 + 是否含离职」区分，避免两种模式互相污染
+    const cacheKey = name + (includeInactive ? '|all' : '');
     let rows = null;
-    const hit = personCache.get(name);
+    const hit = personCache.get(cacheKey);
     if (hit && Date.now() - hit.at < NAME_CACHE_TTL_MS) {
       rows = hit.items;
     } else {
-      const result = await queryLabours({ nameLike: name, pageNo: 1, pageSize: 20 });
+      const result = await queryLabours({ nameLike: name, pageNo: 1, pageSize: 20, includeInactive: includeInactive === true });
       if (!result.ok) {
         errors.push({ name: name, message: result.message || '查询失败' });
         continue;
       }
       rows = result.items || [];
-      personCache.set(name, { at: Date.now(), items: rows });
+      personCache.set(cacheKey, { at: Date.now(), items: rows });
       if (i < list.length - 1) await new Promise(r => setTimeout(r, GROUP_QUERY_DELAY_MS));
     }
 
@@ -427,4 +481,4 @@ async function queryByNames(names) {
   return { ok: true, items: items, missing: missing, errors: errors };
 }
 
-module.exports = { queryLabours, queryByNames, getAllConfigs, getAllLevelConfigs, getSubCapacities, saveCapacities, saveLevelCapacities };
+module.exports = { queryLabours, queryByNames, queryUsersByName, getAllConfigs, getAllLevelConfigs, getSubCapacities, saveCapacities, saveLevelCapacities };

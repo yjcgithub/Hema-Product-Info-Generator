@@ -124,6 +124,8 @@ http://localhost:3000/tm.html
 | `UMS_STOCK_COOKIE_URL` | — | 库存 cookie 接口（返回 `{cookie,backup}`；**可选**，未配 `UMS_STOCK_COOKIE` 时使用；两者都不配则回退共用 UMS cookie） |
 | `UMS_LABOUR_BASE` | `https://atp-middleware.hemaos.com/portalApi` | 劳动能力接口基址 |
 | `UMS_LABOUR_ORIGIN` | `https://portalpro.hemaos.com` | 劳动能力接口的 Origin / Referer |
+| `UMS_USER_BASE` | `https://ums.hemaos.com` | UMS 用户中心基址（仅姓名搜索 `queryByFuzzyText`） |
+| `UMS_USER_ORIGIN` | 同 `UMS_USER_BASE` | UMS 用户中心的 Origin / Referer |
 | `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
 
@@ -163,19 +165,20 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/products/ums-move-records` | 盒马同部门移库记录（公开，`?input=&from=&to=&fromLoc=&toLoc=&pageNo=&pageSize=`，日期缺省今天，库位可选；按操作时间筛选，只读不写库；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-flow-records` | 盒马库存流水（公开，`?input=&from=&to=&cabinet=&actionType=&orderType=&planOrderType=&pageNo=&pageSize=`，日期缺省今天、库位可空；`actionType`=业务活动类型（0 全部）、`orderType`=操作单类型数字码、`planOrderType`=需求单类型字符串码；只读不写库；IP 限流 1 次/5 秒） |
 | GET | `/api/products/ums-records` | UMS 补录记录（鉴权，`?page=&pageSize=&keyword=`） |
-| GET | `/api/labour/query` | 劳动能力人员查询（需本机授权，`?name=&pageNo=&pageSize=`；IP 限流 1 次/5 秒） |
+| GET | `/api/labour/query` | 劳动能力人员查询（需本机授权，`?name=&pageNo=&pageSize=&includeInactive=1`；默认过滤离职人员，`includeInactive=1` 时返回并带回 `hiddenInactive` 隐藏数；按设备限流 1 次/5 秒） |
 | GET | `/api/labour/groups` | 分组列表（需本机授权，返回姓名组 / 能力组 / 快速切换规则） |
 | POST | `/api/labour/groups` | 新增分组（需本机授权，`{type:'name'\|'cap'\|'switch', name, data}`） |
 | PUT | `/api/labour/groups/:id` | 修改分组（需本机授权，`{name, data}`；`data` 可含等级能力 `levels`） |
 | POST | `/api/labour/groups/reorder` | 分组排序（需本机授权，`{type:'switch', ids:[...]}`，按数组顺序重写 `sort`；快速切换选项上移/下移使用） |
 | DELETE | `/api/labour/groups/:id` | 删除分组（需本机授权） |
-| POST | `/api/labour/group-query` | 姓名组批量查询（需本机授权，`{names:[...]}`，最多 30 人；服务端串行查询并按姓名缓存 3 分钟） |
-| GET | `/api/labour/configs` | 一级能力配置（需本机授权，服务端缓存 10 分钟，`?refresh=1` 强制刷新） |
-| POST | `/api/labour/sub-capacities` | 批量查询子能力（需本机授权，`{codes:[...]}`） |
-| POST | `/api/labour/capacity/:laborId` | 保存某人的劳动能力（需本机授权，`{capacities:[...]}`） |
-| POST | `/api/labour/capacity-batch` | 批量保存劳动能力（需本机授权，`{items:[{laborId,capacities}]}`，最多 30 人/次；姓名组快速切换使用） |
-| GET | `/api/labour/level-configs` | 等级能力配置（需本机授权，如「边拣边播组包上限」及可选值；服务端缓存 10 分钟，`?refresh=1` 强制刷新） |
-| POST | `/api/labour/level-capacity/:laborId` | 保存某人的等级能力（需本机授权，`{levelCapacities:[{code,value:{name,value}}]}`；服务端按配置自动补齐 `name`） |
+| POST | `/api/labour/group-query` | 姓名组批量查询（需本机授权，`{names:[...], includeInactive?}`，最多 30 人；服务端串行查询并按姓名缓存 3 分钟） |
+| GET | `/api/labour/fuzzy-users` | 姓名搜索（需本机授权，`?name=`；转发 UMS 用户中心 `queryByFuzzyText`，输入时返回同名下拉候选，点选后查劳动能力；服务端缓存 3 分钟） |
+| GET | `/api/labour/configs` | 一级能力配置（需本机授权，**当天缓存**：每天首次请求时获取，`?refresh=1` 强制刷新；配置类加载不限流） |
+| POST | `/api/labour/sub-capacities` | 批量查询子能力（需本机授权，`{codes:[...]}`；当天缓存，不限流） |
+| POST | `/api/labour/capacity/:laborId` | 保存某人的劳动能力（需本机授权，`{capacities:[...]}`；同一设备 3 秒 1 次） |
+| POST | `/api/labour/capacity-batch` | 批量保存劳动能力（需本机授权，`{items:[{laborId,capacities}]}`，最多 30 人/次；姓名组快速切换使用；独立限流桶 600ms，与单人限流互不影响） |
+| GET | `/api/labour/level-configs` | 等级能力配置（需本机授权，如「边拣边播组包上限」及可选值；**当天缓存**，`?refresh=1` 强制刷新；不限流） |
+| POST | `/api/labour/level-capacity/:laborId` | 保存某人的等级能力（需本机授权，`{levelCapacities:[{code,value:{name,value}}]}`；服务端按配置自动补齐 `name`；批量应用加 `?batch=1` 使用独立限流桶） |
 | GET | `/api/labour/logs` | 劳动能力修改记录（鉴权，`?page=&pageSize=&keyword=`；含能力增删与等级变更明细） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。

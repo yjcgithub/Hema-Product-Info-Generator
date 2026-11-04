@@ -219,7 +219,7 @@
                 <li>
                     <span class="method method-get">GET</span>
                     <span class="path">/api/labour/query?name=&pageNo=&pageSize=</span>
-                    <span class="desc">按姓名查询人员及能力（已授权设备用 X-Device-Id，管理员用 X-Admin-Token；IP 限流 1 次/5 秒）</span>
+                    <span class="desc">按姓名查询人员及能力（已授权设备用 X-Device-Id，管理员用 X-Admin-Token；?includeInactive=1 显示离职人员；按设备限流 1 次/5 秒）</span>
                 </li>
                 <li>
                     <span class="method method-post">POST</span>
@@ -228,33 +228,38 @@
                 </li>
                 <li>
                     <span class="method method-get">GET</span>
+                    <span class="path">/api/labour/fuzzy-users?name=</span>
+                    <span class="desc">姓名搜索（转发 UMS queryByFuzzyText，输入时返回同名下拉候选，不做 5 秒限流，缓存 3 分钟）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
                     <span class="path">/api/labour/configs</span>
-                    <span class="desc">一级能力配置（缓存 10 分钟，?refresh=1 强制刷新）</span>
+                    <span class="desc">一级能力配置（当天缓存：每天首次请求时获取，?refresh=1 强制刷新；配置类加载不限流）</span>
                 </li>
                 <li>
                     <span class="method method-post">POST</span>
                     <span class="path">/api/labour/sub-capacities</span>
-                    <span class="desc">批量查询子能力 {codes:[...]}</span>
+                    <span class="desc">批量查询子能力 {codes:[...]}（当天缓存，不限流）</span>
                 </li>
                 <li>
                     <span class="method method-post">POST</span>
                     <span class="path">/api/labour/capacity/:laborId</span>
-                    <span class="desc">保存某人能力 {capacities:[...]}（保存前写 labour_logs 修改记录）</span>
+                    <span class="desc">保存某人能力 {capacities:[...]}（同一设备 3 秒 1 次；保存前写 labour_logs 修改记录）</span>
                 </li>
                 <li>
                     <span class="method method-post">POST</span>
                     <span class="path">/api/labour/capacity-batch</span>
-                    <span class="desc">批量保存能力 {items:[{laborId,capacities}]}，最多 30 人/次，姓名组快速切换使用</span>
+                    <span class="desc">批量保存能力 {items:[{laborId,capacities}]}，最多 30 人/次，姓名组快速切换使用；独立限流桶（600ms），与单人 3 秒限流分开</span>
                 </li>
                 <li>
                     <span class="method method-get">GET</span>
                     <span class="path">/api/labour/level-configs</span>
-                    <span class="desc">等级能力配置（如「边拣边播组包上限」+ 可选值；缓存 10 分钟，?refresh=1 强制刷新）</span>
+                    <span class="desc">等级能力配置（如「边拣边播组包上限」+ 可选值；当天缓存，?refresh=1 强制刷新；不限流）</span>
                 </li>
                 <li>
                     <span class="method method-post">POST</span>
                     <span class="path">/api/labour/level-capacity/:laborId</span>
-                    <span class="desc">保存等级能力 {levelCapacities:[{code,value:{name,value}}]}，服务端按配置补齐 name</span>
+                    <span class="desc">保存等级能力 {levelCapacities:[{code,value:{name,value}}]}，服务端按配置补齐 name；单人 3 秒 1 次，批量应用加 ?batch=1 使用独立限流桶</span>
                 </li>
                 <li>
                     <span class="method method-get">GET</span>

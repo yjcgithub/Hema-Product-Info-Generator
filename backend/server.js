@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -2858,17 +2858,30 @@ app.get('/api/stats/query-records', requireAdmin, (req, res) => {
   });
 });
 
-// UMS 接口 IP 限流：每个接口同一 IP 每 5 秒最多 1 次（外部接口调用 + 写库保护）
+// UMS 接口 IP 限流：每个接口同一 IP 默认每 5 秒最多 1 次（外部接口调用 + 写库保护）
 // 按接口分桶，避免「先 ums-search 再 ums-fetch」的正常流程被互相挤掉
 const UMS_RATE_WINDOW_MS = 5000;
+// 单人保存（手动点击）：同一设备 3 秒 1 次，避免连续保存时被过度拦截
+const SINGLE_SAVE_WINDOW_MS = 3000;
+// 批量应用：逐人请求（前端 800–1600ms 节奏），窗口需明显小于该间隔
+const BATCH_RATE_WINDOW_MS = 600;
 const umsRateMap = new Map();
-function umsRateRetrySeconds(req, scope) {
-  const key = scope + ':' + (getClientIp(req) || 'unknown');
+// 限流键优先按设备/管理员区分：同一门店出口 IP 下多台设备互不影响
+function umsRateKey(req, scope) {
+  const device = String(req.headers['x-device-id'] || '').trim();
+  if (device) return scope + ':dev:' + device;
+  const token = String(req.headers['x-admin-token'] || '').trim();
+  if (token) return scope + ':admin:' + crypto.createHash('sha1').update(token).digest('hex').slice(0, 12);
+  return scope + ':ip:' + (getClientIp(req) || 'unknown');
+}
+function umsRateRetrySeconds(req, scope, windowMs) {
+  const window = windowMs == null ? UMS_RATE_WINDOW_MS : windowMs;
+  const key = umsRateKey(req, scope);
   const now = Date.now();
   const last = umsRateMap.get(key) || 0;
   const elapsed = now - last;
-  if (last && elapsed < UMS_RATE_WINDOW_MS) {
-    return Math.ceil((UMS_RATE_WINDOW_MS - elapsed) / 1000);
+  if (last && elapsed < window) {
+    return Math.ceil((window - elapsed) / 1000) || 1;
   }
   umsRateMap.set(key, now);
   // 简单清理，避免长期运行内存增长
@@ -2880,8 +2893,8 @@ function umsRateRetrySeconds(req, scope) {
   return 0;
 }
 // 命中限流时直接响应 429 并返回 true
-function umsRateLimited(req, res, scope) {
-  const retry = umsRateRetrySeconds(req, scope);
+function umsRateLimited(req, res, scope, windowMs) {
+  const retry = umsRateRetrySeconds(req, scope, windowMs);
   if (retry > 0) {
     res.status(429).json({ success: false, message: `操作过于频繁，请 ${retry} 秒后重试` });
     return true;
@@ -3643,10 +3656,22 @@ app.get('/api/labour/query', requireLabourAccess, async (req, res) => {
   const result = await labour.queryLabours({
     nameLike: name,
     pageNo: req.query.pageNo,
-    pageSize: req.query.pageSize
+    pageSize: req.query.pageSize,
+    includeInactive: req.query.includeInactive === '1'
   });
   if (!result.ok) return res.json({ success: false, message: result.message || '查询失败' });
-  res.json({ success: true, page: result.page, items: result.items });
+  res.json({ success: true, page: result.page, hiddenInactive: result.hiddenInactive || 0, items: result.items });
+});
+
+// 姓名联想（UMS 用户中心，仅用于输入提示）：GET /api/labour/fuzzy-users?name=
+// 不做 5 秒限流（输入过程中会连续请求），依赖服务端 3 分钟缓存 + 前端防抖
+app.get('/api/labour/fuzzy-users', requireLabourAccess, async (req, res) => {
+  const name = String(req.query.name || '').trim();
+  if (!name) return res.json({ success: true, items: [] });
+
+  const result = await labour.queryUsersByName(name);
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询失败' });
+  res.json({ success: true, items: result.items });
 });
 
 // 姓名组批量查询：POST /api/labour/group-query {names:[...]}
@@ -3655,14 +3680,14 @@ app.post('/api/labour/group-query', requireLabourAccess, async (req, res) => {
   if (!names.length) return res.status(400).json({ success: false, message: '缺少姓名' });
   if (umsRateLimited(req, res, 'labour-group')) return;
 
-  const result = await labour.queryByNames(names);
+  const result = await labour.queryByNames(names, req.body && req.body.includeInactive === true);
   if (!result.ok) return res.json({ success: false, message: result.message || '查询失败' });
   res.json({ success: true, items: result.items, missing: result.missing, errors: result.errors });
 });
 
-// 一级能力配置（仅 canConfig=true，服务端缓存 10 分钟）
+// 一级能力配置（仅 canConfig=true，服务端当天缓存：每天首次请求时获取）
+// 配置类加载不限流：已按天缓存，页面初始化会并发预取，本系统不再拦截
 app.get('/api/labour/configs', requireLabourAccess, async (req, res) => {
-  if (umsRateLimited(req, res, 'labour-config')) return;
   const result = await labour.getAllConfigs(req.query.refresh === '1');
   if (!result.ok) return res.json({ success: false, message: result.message || '获取能力配置失败' });
   res.json({ success: true, items: result.items, cached: !!result.cached });
@@ -3672,16 +3697,14 @@ app.get('/api/labour/configs', requireLabourAccess, async (req, res) => {
 app.post('/api/labour/sub-capacities', requireLabourAccess, async (req, res) => {
   const codes = (req.body && Array.isArray(req.body.codes)) ? req.body.codes : [];
   if (!codes.length) return res.status(400).json({ success: false, message: '缺少父能力编码' });
-  if (umsRateLimited(req, res, 'labour-sub')) return;
 
   const result = await labour.getSubCapacities(codes);
   if (!result.ok) return res.json({ success: false, message: result.message || '获取子能力失败' });
   res.json({ success: true, map: result.map });
 });
 
-// 等级能力配置：GET /api/labour/level-configs
+// 等级能力配置：GET /api/labour/level-configs（配置类加载不限流，当天缓存）
 app.get('/api/labour/level-configs', requireLabourAccess, async (req, res) => {
-  if (umsRateLimited(req, res, 'labour-level-config')) return;
   const result = await labour.getAllLevelConfigs(req.query.refresh === '1');
   if (!result.ok) return res.json({ success: false, message: result.message || '获取等级能力配置失败' });
   res.json({ success: true, items: result.items, cached: !!result.cached });
@@ -3694,7 +3717,11 @@ app.post('/api/labour/level-capacity/:laborId', requireLabourAccess, async (req,
   const list = req.body && Array.isArray(req.body.levelCapacities) ? req.body.levelCapacities : null;
   if (!laborId) return res.status(400).json({ success: false, message: '缺少 laborId' });
   if (!list || !list.length) return res.status(400).json({ success: false, message: '等级能力数据格式错误' });
-  if (umsRateLimited(req, res, 'labour-level-save')) return;
+  // 单人保存与批量应用使用不同分桶：批量（?batch=1）逐人请求，不受单人 3 秒限流影响
+  const isBatchSave = req.query.batch === '1';
+  if (isBatchSave
+    ? umsRateLimited(req, res, 'labour-level-save-batch', BATCH_RATE_WINDOW_MS)
+    : umsRateLimited(req, res, 'labour-level-save', SINGLE_SAVE_WINDOW_MS)) return;
 
   // 上游要求 name 为配置标题（如「边拣边播组包上限」），从配置里补齐
   const configs = await labour.getAllLevelConfigs();
@@ -3853,7 +3880,7 @@ app.post('/api/labour/capacity/:laborId', requireLabourAccess, async (req, res) 
   const list = req.body && Array.isArray(req.body.capacities) ? req.body.capacities : null;
   if (!laborId) return res.status(400).json({ success: false, message: '缺少 laborId' });
   if (!list) return res.status(400).json({ success: false, message: '能力数据格式错误' });
-  if (umsRateLimited(req, res, 'labour-save')) return;
+  if (umsRateLimited(req, res, 'labour-save', SINGLE_SAVE_WINDOW_MS)) return;
 
   const capacities = normalizeCapacityList(list);
   const beforeList = req.body && Array.isArray(req.body.before) ? normalizeCapacityList(req.body.before) : null;
@@ -3891,6 +3918,8 @@ app.post('/api/labour/capacity-batch', requireLabourAccess, async (req, res) => 
   const items = (req.body && Array.isArray(req.body.items)) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ success: false, message: '缺少要保存的人员' });
   if (items.length > 30) return res.status(400).json({ success: false, message: '一次最多保存 30 人' });
+  // 批量保存使用独立分桶（与单人 labour-save 分开），窗口更短以适配逐人请求节奏
+  if (umsRateLimited(req, res, 'labour-save-batch', BATCH_RATE_WINDOW_MS)) return;
 
   const results = [];
   const changes = [];
@@ -4099,16 +4128,17 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  GET    /api/products/ums-replenish - 盒马补货查询（公开，?input=&from=&to=&status=）`);
   console.log(`  GET    /api/products/ums-move-records - 盒马移库查询（公开，?input=&from=&to=&fromLoc=&toLoc=&pageNo=&pageSize=）`);
   console.log(`  GET    /api/products/ums-flow-records - 盒马流水查询（公开，?input=&from=&to=&cabinet=&actionType=&orderType=&planOrderType=&pageNo=&pageSize=）`);
-  console.log(`  GET    /api/labour/query         - 劳动能力查询（需本机授权，?name=&pageNo=&pageSize=）`);
+  console.log(`  GET    /api/labour/query         - 劳动能力查询（需本机授权，?name=&pageNo=&pageSize=&includeInactive=1）`);
   console.log(`  GET    /api/labour/groups        - 分组列表（需本机授权，姓名组/能力组/快速切换）`);
   console.log(`  POST   /api/labour/groups        - 新增分组（需本机授权，{type,name,data}）`);
   console.log(`  PUT    /api/labour/groups/:id    - 修改分组（需本机授权，{name,data}）`);
   console.log(`  POST   /api/labour/groups/reorder - 分组排序（需本机授权，{type,ids[]}）`);
   console.log(`  DELETE /api/labour/groups/:id    - 删除分组（需本机授权）`);
-  console.log(`  POST   /api/labour/group-query   - 姓名组批量查询（需本机授权，{names[]}，最多 30 人）`);
-  console.log(`  GET    /api/labour/configs       - 一级能力配置（需本机授权，服务端缓存 10 分钟）`);
-  console.log(`  POST   /api/labour/sub-capacities - 批量查询子能力（需本机授权，{codes[]}）`);
-  console.log(`  GET    /api/labour/level-configs - 等级能力配置（需本机授权，如「边拣边播组包上限」可选值）`);
+  console.log(`  POST   /api/labour/group-query   - 姓名组批量查询（需本机授权，{names[],includeInactive}，最多 30 人）`);
+  console.log(`  GET    /api/labour/fuzzy-users   - 姓名搜索（需本机授权，?name=，UMS queryByFuzzyText）`);
+  console.log(`  GET    /api/labour/configs       - 一级能力配置（需本机授权，当天缓存，不限流）`);
+  console.log(`  POST   /api/labour/sub-capacities - 批量查询子能力（需本机授权，{codes[]}，当天缓存，不限流）`);
+  console.log(`  GET    /api/labour/level-configs - 等级能力配置（需本机授权，如「边拣边播组包上限」可选值，当天缓存，不限流）`);
   console.log(`  POST   /api/labour/level-capacity/:laborId - 保存等级能力（需本机授权，{levelCapacities:[{code,value:{name,value}}]}）`);
   console.log(`  POST   /api/labour/capacity/:laborId - 保存劳动能力（需本机授权，{capacities[]}）`);
   console.log(`  POST   /api/labour/capacity-batch - 批量保存劳动能力（需本机授权，{items:[{laborId,capacities}]}，最多 30 人）`);

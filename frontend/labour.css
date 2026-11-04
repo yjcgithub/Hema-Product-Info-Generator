@@ -187,6 +187,13 @@ input[type="password"]:focus {
     background: #f0f9ff;
 }
 
+/* 开关型按钮（如「显示离职人员」） */
+.btn-outline.active {
+    background: #1890ff;
+    border-color: #1890ff;
+    color: #fff;
+}
+
 .btn-sm {
     height: 28px;
     padding: 0 12px;
@@ -217,6 +224,55 @@ input[type="password"]:focus {
 
 .search-row input {
     width: 260px;
+}
+
+/* 姓名搜索下拉候选（UMS 姓名搜索，点选后再查劳动能力） */
+.name-picker-wrap {
+    position: relative;
+    width: 260px;
+}
+
+.name-picker {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 30;
+    max-height: 220px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #d9e1ec;
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(15, 35, 70, 0.12);
+}
+
+.name-picker-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    background: transparent;
+    color: #2b3445;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.name-picker-item:hover {
+    background: #eef4ff;
+    color: #1d63d8;
+}
+
+.name-picker-count {
+    font-size: 11px;
+    color: #fa8c16;
+    flex-shrink: 0;
 }
 
 .status {
@@ -1151,6 +1207,10 @@ input[type="password"]:focus {
         width: 100%;
     }
 
+    .name-picker-wrap {
+        width: 100%;
+    }
+
     .editor-actions {
         width: 100%;
     }
@@ -1220,6 +1280,11 @@ input[type="password"]:focus {
     }
 
     .search-row input {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+
+    .name-picker-wrap {
         flex: 1 1 100%;
         width: 100%;
     }

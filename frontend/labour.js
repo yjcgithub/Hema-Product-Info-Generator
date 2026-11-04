@@ -25,7 +25,8 @@ const state = {
     changedCaps: {},        // 保存成功后需高亮的能力 code（临时）
     changedLevels: {},      // 保存成功后需高亮的等级能力 code（临时）
     groupMode: false,       // true = 当前列表来自姓名组批量查询（不分页）
-    activeGroupName: ''     // 当前查询的姓名组
+    activeGroupName: '',    // 当前查询的姓名组
+    includeInactive: false  // 是否显示离职（INACTIVE）人员
 };
 
 const dom = {
@@ -34,7 +35,10 @@ const dom = {
     authStatus: document.getElementById('authStatus'),
     mainPanel: document.getElementById('mainPanel'),
     nameInput: document.getElementById('nameInput'),
+    namePicker: document.getElementById('namePicker'),
+    namePickerList: document.getElementById('namePickerList'),
     searchBtn: document.getElementById('searchBtn'),
+    inactiveToggle: document.getElementById('inactiveToggle'),
     queryStatus: document.getElementById('queryStatus'),
     peopleBody: document.getElementById('peopleBody'),
     pager: document.getElementById('pager'),
@@ -253,6 +257,66 @@ function closeEditor() {
     dom.editorMsg.className = 'msg';
 }
 
+// ====== 姓名下拉候选（UMS 用户中心 queryByFuzzyText，点选后再查劳动能力） ======
+let namePickerTimer = null;
+let namePickerSeq = 0;
+let namePickerCounts = {};   // 姓名 -> UMS 同名人数
+
+function hideNamePicker() {
+    if (!dom.namePicker) return;
+    dom.namePicker.style.display = 'none';
+    dom.namePickerList.innerHTML = '';
+}
+
+// 输入后拉取姓名候选（同名合并为一条并统计人数），失败时静默
+function fetchNamePicker() {
+    const keyword = dom.nameInput.value.trim();
+    const seq = ++namePickerSeq;
+    if (!keyword) {
+        namePickerCounts = {};
+        hideNamePicker();
+        return;
+    }
+    apiFetch('/labour/fuzzy-users?name=' + encodeURIComponent(keyword))
+        .then(function(data) {
+            if (seq !== namePickerSeq) return; // 丢弃过期输入的结果
+            if (!data || !data.success) {
+                hideNamePicker();
+                return;
+            }
+            const groups = [];
+            const index = {};
+            namePickerCounts = {};
+            (data.items || []).forEach(function(it) {
+                const name = String((it && it.name) || '').trim();
+                if (!name) return;
+                if (index[name] == null) {
+                    index[name] = { name: name, count: 0 };
+                    groups.push(index[name]);
+                }
+                index[name].count++;
+            });
+            groups.forEach(function(g) { namePickerCounts[g.name] = g.count; });
+            renderNamePicker(groups);
+        })
+        .catch(function() {
+            if (seq === namePickerSeq) hideNamePicker();
+        });
+}
+
+function renderNamePicker(groups) {
+    if (!dom.namePicker || !groups.length) {
+        hideNamePicker();
+        return;
+    }
+    dom.namePickerList.innerHTML = groups.map(function(g) {
+        const count = g.count > 1 ? '<span class="name-picker-count">同名 ' + g.count + ' 人</span>' : '';
+        return '<button type="button" class="name-picker-item" data-name="' + escapeHtml(g.name) + '" data-count="' + g.count + '">' +
+            escapeHtml(g.name) + count + '</button>';
+    }).join('');
+    dom.namePicker.style.display = '';
+}
+
 // ====== 人员查询 ======
 function searchPeople(resetPage) {
     const name = dom.nameInput.value.trim();
@@ -261,20 +325,32 @@ function searchPeople(resetPage) {
         return;
     }
     if (resetPage) state.page = 1;
+    const sameCount = namePickerCounts[name] || 0;
+    hideNamePicker();
+    // 翻页时不再重复姓名搜索
+    runLabourQuery(name, resetPage === false ? 0 : sameCount);
+}
+
+function runLabourQuery(name, sameCount) {
     state.groupMode = false;
     state.activeGroupName = '';
     state.keyword = name;
     dom.searchBtn.disabled = true;
     dom.queryStatus.textContent = '查询中…';
-    apiFetch('/labour/query?name=' + encodeURIComponent(name) +
-        '&pageNo=' + state.page + '&pageSize=' + state.pageSize)
+    return apiFetch('/labour/query?name=' + encodeURIComponent(name) +
+        '&pageNo=' + state.page + '&pageSize=' + state.pageSize +
+        '&includeInactive=' + (state.includeInactive ? '1' : '0'))
         .then(function(data) {
             if (!data.success) throw new Error(data.message || '查询失败');
             state.people = data.items || [];
             state.totalPage = (data.page && data.page.totalPage) || 1;
             closeEditor();
             renderPeople();
-            dom.queryStatus.textContent = '共 ' + ((data.page && data.page.totalCount) || state.people.length) + ' 人';
+            const total = (data.page && data.page.totalCount) || state.people.length;
+            const hidden = data.hiddenInactive || 0;
+            dom.queryStatus.textContent = '共 ' + total + ' 人' +
+                (sameCount > 1 ? '（UMS 同名 ' + sameCount + ' 人）' : '') +
+                (hidden > 0 ? '（已隐藏 ' + hidden + ' 名离职人员）' : '');
         })
         .catch(function(err) {
             state.people = [];
@@ -285,6 +361,26 @@ function searchPeople(resetPage) {
         .finally(function() {
             dom.searchBtn.disabled = false;
         });
+}
+
+// 「显示离职人员」开关：切换后按当前视图重新查询
+function updateInactiveToggle() {
+    if (!dom.inactiveToggle) return;
+    dom.inactiveToggle.classList.toggle('active', state.includeInactive === true);
+    dom.inactiveToggle.textContent = state.includeInactive ? '隐藏离职人员' : '显示离职人员';
+}
+
+function toggleInactive() {
+    state.includeInactive = state.includeInactive !== true;
+    updateInactiveToggle();
+    if (state.groupMode) {
+        const group = nameGroups.find(function(g) { return g.name === state.activeGroupName; });
+        if (group) {
+            queryNameGroup(group.id);
+            return;
+        }
+    }
+    if (dom.nameInput.value.trim()) searchPeople(true);
 }
 
 function updateGroupSwitchBar() {
@@ -318,7 +414,7 @@ function renderPeople() {
             '<td data-label="工号">' + escapeHtml(p.workNo || p.accountUserName || '-') + '</td>' +
             '<td data-label="门店">' + escapeHtml(p.locationCode || '-') + '</td>' +
             '<td data-label="状态"><span class="state-tag' + (active ? '' : ' off') + '">' +
-                escapeHtml(active ? '在职' : (p.workStatus || '-')) + '</span></td>' +
+                escapeHtml(active ? '在职' : (p.workStatus === 'INACTIVE' ? '离职' : (p.workStatus || '-'))) + '</span></td>' +
             '<td data-label="能力数">' + (p.capacities ? p.capacities.length : 0) + ' 项</td>' +
             '<td data-label="操作">' + actions + '</td>' +
             '</tr>';
@@ -697,9 +793,10 @@ function queryNameGroup(id) {
     state.page = 1;
     state.totalPage = 1;
     state.keyword = '';
+    hideNamePicker();
     dom.searchBtn.disabled = true;
     dom.queryStatus.textContent = '正在查询「' + group.name + '」（' + group.names.length + ' 人）…';
-    apiFetch('/labour/group-query', { method: 'POST', body: { names: group.names } })
+    apiFetch('/labour/group-query', { method: 'POST', body: { names: group.names, includeInactive: state.includeInactive === true } })
         .then(function(data) {
             if (!data.success) throw new Error(data.message || '查询失败');
             const rawItems = data.items || [];
@@ -1493,7 +1590,8 @@ function applyLevelsToPeople(people, levels, onProgress) {
                 const lv = levels[code];
                 return { code: code, value: { name: lv.name || String(lv.value), value: String(lv.value) } };
             });
-            return apiFetch('/labour/level-capacity/' + encodeURIComponent(person.laborId), {
+            // ?batch=1：批量应用走独立限流分桶，避免触发单人的 3 秒限制
+            return apiFetch('/labour/level-capacity/' + encodeURIComponent(person.laborId) + '?batch=1', {
                 method: 'POST',
                 body: {
                     levelCapacities: items,
@@ -1523,6 +1621,9 @@ function applyLevelsToPeople(people, levels, onProgress) {
                 })
                 .then(function() {
                     if (onProgress) onProgress(idx + 1, people.length, person.name || '');
+                    // 与能力批量一致：两人之间随机等待 800–1600ms，降低上游写操作风控
+                    if (idx < people.length - 1) return sleep(800 + Math.floor(Math.random() * 801));
+                    return null;
                 });
         });
     }, Promise.resolve()).then(function() {
@@ -2251,8 +2352,34 @@ function saveCapacities() {
 // ====== 事件绑定 ======
 function bindEvents() {
     dom.searchBtn.addEventListener('click', function() { searchPeople(true); });
+    dom.inactiveToggle.addEventListener('click', toggleInactive);
+    dom.nameInput.addEventListener('input', function() {
+        if (namePickerTimer) clearTimeout(namePickerTimer);
+        namePickerTimer = setTimeout(fetchNamePicker, 250);
+    });
     dom.nameInput.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') { e.preventDefault(); searchPeople(true); }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            searchPeople(true);
+        } else if (e.key === 'Escape') {
+            hideNamePicker();
+        }
+    });
+    dom.namePickerList.addEventListener('click', function(e) {
+        const item = e.target.closest('.name-picker-item');
+        if (!item) return;
+        const name = item.getAttribute('data-name') || '';
+        const count = parseInt(item.getAttribute('data-count'), 10) || 0;
+        dom.nameInput.value = name;
+        hideNamePicker();
+        state.page = 1;
+        runLabourQuery(name, count);
+    });
+    // 点击下拉菜单以外的区域时收起候选
+    document.addEventListener('click', function(e) {
+        if (!dom.namePicker || dom.namePicker.style.display === 'none') return;
+        if (e.target === dom.nameInput || dom.namePicker.contains(e.target)) return;
+        hideNamePicker();
     });
     dom.prevBtn.addEventListener('click', function() {
         if (state.page > 1) { state.page--; searchPeople(false); }
@@ -2463,6 +2590,7 @@ function bindEvents() {
 
 document.addEventListener('DOMContentLoaded', function() {
     bindEvents();
+    updateInactiveToggle();
     renderNameGroups();
     renderQuickSwitch();
     initDeviceAuth();

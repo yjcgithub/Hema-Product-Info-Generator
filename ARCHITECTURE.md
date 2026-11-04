@@ -246,12 +246,12 @@ Hema-Product-Info-Generator/
 | POST | `/api/labour/groups/reorder` | — | 分组排序 `{type:'switch', ids:[...]}`，事务内按数组顺序重写 `sort`（快速切换选项上移/下移） |
 | DELETE | `/api/labour/groups/:id` | — | 删除分组 |
 | POST | `/api/labour/group-query` | `labour-group` | `{names:[...]}` 姓名组批量查询（最多 30 人，串行 + 3 分钟姓名缓存） |
-| GET | `/api/labour/configs` | `labour-config` | 一级能力配置（缓存 10 分钟，`?refresh=1` 强制刷新） |
-| POST | `/api/labour/sub-capacities` | `labour-sub` | `{codes:[...]}` 批量查询子能力 |
-| POST | `/api/labour/capacity/:laborId` | `labour-save` | `{capacities:[...]}` 保存某人能力 |
-| POST | `/api/labour/capacity-batch` | — | `{items:[{laborId,capacities}]}` 批量保存（≤30 人，串行 + 每人随机 800–1600ms 间隔；姓名组快速切换使用） |
-| GET | `/api/labour/level-configs` | `labour-level-config` | 等级能力配置（如「边拣边播组包上限」+ `valueList`，缓存 10 分钟，`?refresh=1` 强制刷新） |
-| POST | `/api/labour/level-capacity/:laborId` | `labour-level-save` | `{levelCapacities:[{code,value:{name,value}}]}` 保存等级能力，服务端按配置补齐 `name` |
+| GET | `/api/labour/configs` | —（不限流） | 一级能力配置（**当天缓存**：每天首次请求时获取，`?refresh=1` 强制刷新） |
+| POST | `/api/labour/sub-capacities` | —（不限流） | `{codes:[...]}` 批量查询子能力（**当天缓存**） |
+| POST | `/api/labour/capacity/:laborId` | `labour-save`（3s） | `{capacities:[...]}` 保存某人能力 |
+| POST | `/api/labour/capacity-batch` | `labour-save-batch`（600ms） | `{items:[{laborId,capacities}]}` 批量保存（≤30 人，串行 + 每人随机 800–1600ms 间隔；姓名组快速切换使用） |
+| GET | `/api/labour/level-configs` | —（不限流） | 等级能力配置（如「边拣边播组包上限」+ `valueList`，**当天缓存**，`?refresh=1` 强制刷新） |
+| POST | `/api/labour/level-capacity/:laborId` | `labour-level-save`（3s）/ `?batch=1` → `labour-level-save-batch`（600ms） | `{levelCapacities:[{code,value:{name,value}}]}` 保存等级能力，服务端按配置补齐 `name` |
 | GET | `/api/labour/logs` | ✓（管理员） | 劳动能力修改记录分页，`?page=&pageSize=&keyword=&laborId=`，含能力增删与等级变更明细 |
 
 ### 5.3 数据与写一致性
@@ -337,23 +337,25 @@ Hema-Product-Info-Generator/
 **用途**：`labour.html` 提供「按姓名查人 → 查看/修改劳动能力」，解决上游 `portalpro.hemaos.com/@labour-manage` 页面不方便按姓名筛选的问题。
 
 - **上游与鉴权**：基址 `UMS_LABOUR_BASE`（默认 `atp-middleware.hemaos.com/portalApi`），Origin/Referer 取 `UMS_LABOUR_ORIGIN`（默认 `portalpro.hemaos.com`）。与 §5.8 共用同一份 UMS cookie（`UMS_COOKIE_URL`），并读取其中的 `X-XSRF-TOKEN` 同步到 `xsrf-token` 头；请求 `redirect:'manual'`，遇 `302/401/403` 或非 JSON 响应即清缓存重试一次（共 2 次尝试），仍失败返回 `reason:'auth'` / `'parse'`。
-- **缓存**：cookie 内存缓存（401/403/302 或非 JSON 时清空重取）；能力配置 `getAllConfigs` 缓存 10 分钟（`?refresh=1` 强制刷新）；子能力按父能力 code 逐项缓存 10 分钟（`Map`），前端另有 `state.subFetched` 去重，避免重复请求。
+- **缓存**：cookie 内存缓存（401/403/302 或非 JSON 时清空重取）；**配置类数据每天只获取一次**——`getAllConfigs`、`getAllLevelConfigs` 与子能力（按父能力 code 的 `Map`）都按「本地日期相同」判断缓存有效（`isSameLocalDay()`），跨天后首次请求再拉取上游，`?refresh=1` 可强制刷新；前端另有 `state.subFetched` 去重，避免重复请求。
 - **接口契约（实测）**：
   - `POST /laborBasic/queryByCondition`，body `{pageNo,pageSize,nameLike}` → `{success,data:{page:{pageNo,pageSize,totalCount,totalPage},data:[{laborId,name,workNo,locationCode,workStatus,capacities[]}]}}`；`capacities[].subCapacities` 为该人已配置的子能力。
   - `GET /laborCapacity/getAllConfigs` → `{success,data:[{code,name,source,prodType,allowSubCap,groupCode,taskType,remark,canConfig}]}`，实测 99 项、其中 98 项 `canConfig:true`；模块内只保留 `canConfig === true` 的项并输出 `{code,name,allowSubCap}`（`allowSubCap` 兼容 `1 / true`）。
   - `POST /laborCapacity/getSubCapacityByParent`，body 为**父能力 code 数组**（如 `["pick_back"]`）→ `{success,data:{pick_back:[{code,name,extras,isBackAreaInExtras,isStrategyAreaInExtras,umsPartitionId}]}}`。
   - `POST /laborCapacity/saveCapacities/{laborId}`，body 为能力数组；字段需按上游改名：前端 `label→name`、`value→code`、`allowSubCapacity→allowSubCap`（`0/1`），子能力项补 `disabled:false`。返回 `{success, message}`。
-  - **等级能力**：`queryByCondition` 额外返回 `levelCapacities[]`（`{code,name,value:{value,name},suggestValue}`，注意此处 `name` 是**已选值**如「2单」而非配置标题）与 `levelCapacitySelectLists[]`（`{code,valueList:[{value,name}]}`）；配置标题需走 `GET /laborCapacity/getAllLevelConfigs`（`[{code,name,valueList}]`，模块内缓存 10 分钟并按 `value` 去重）。保存走 `POST /laborCapacity/saveLevelCapacities/{laborId}`，body `[{code,name,value:{name,value}}]`，其中 `name` 必须是配置标题（服务端从 `getAllLevelConfigs` 的 `nameMap` 自动补齐）。
-- **后端路由**：所有 labour 上游接口（人员查询、能力配置、子能力、能力保存、等级能力配置 / 保存）、`group-query` 与 groups CRUD 均使用 `requireLabourAccess`（管理员会话或已授权设备）；上游接口各自使用独立限流桶（`labour-query / labour-group / labour-config / labour-sub / labour-save / labour-level-config / labour-level-save`，同一 IP 每 5 秒 1 次）。保存前对 `capacities` 做白名单规范化（`name/code/source/prodType/allowSubCap/groupCode/taskType/remark/subCapacities[]`），成功后 `logAction(..., 'save_labour_capacities', 'labour', {laborId,count})`。姓名组查询由 `queryByNames()` 逐个姓名串行调用上游（间隔 250ms、最多 30 人），同名优先、无同名时退回模糊结果，按 `laborId` 去重，并缓存每个姓名的查询结果 3 分钟；返回 `{items, missing, errors}`。
+  - **等级能力**：`queryByCondition` 额外返回 `levelCapacities[]`（`{code,name,value:{value,name},suggestValue}`，注意此处 `name` 是**已选值**如「2单」而非配置标题）与 `levelCapacitySelectLists[]`（`{code,valueList:[{value,name}]}`）；配置标题需走 `GET /laborCapacity/getAllLevelConfigs`（`[{code,name,valueList}]`，模块内**当天缓存**并按 `value` 去重）。保存走 `POST /laborCapacity/saveLevelCapacities/{laborId}`，body `[{code,name,value:{name,value}}]`，其中 `name` 必须是配置标题（服务端从 `getAllLevelConfigs` 的 `nameMap` 自动补齐）。
+- **后端路由**：所有 labour 上游接口（人员查询、能力配置、子能力、能力保存、等级能力配置 / 保存）、`group-query` 与 groups CRUD 均使用 `requireLabourAccess`（管理员会话或已授权设备）；限流按**操作者**分键（优先 `X-Device-Id`，其次 `X-Admin-Token` 哈希，最后 IP），同一门店出口 IP 下多台设备互不影响。查询类（`labour-query` / `labour-group`）默认每 5 秒 1 次；**配置类加载不限流**（`/configs`、`/level-configs`、`/sub-capacities`，均按天缓存，页面初始化会并发预取）；**单人保存**（`labour-save` / `labour-level-save`）3 秒 1 次；**批量保存**逐人请求走独立桶 `labour-save-batch` / `labour-level-save-batch`（`POST /capacity-batch`、`POST /level-capacity/:laborId?batch=1`），窗口 600ms（小于前端 800–1600ms 的逐人节奏），与单人限流互不挤占。保存前对 `capacities` 做白名单规范化（`name/code/source/prodType/allowSubCap/groupCode/taskType/remark/subCapacities[]`），成功后 `logAction(..., 'save_labour_capacities', 'labour', {laborId,count})`。姓名组查询由 `queryByNames()` 逐个姓名串行调用上游（间隔 250ms、最多 30 人），同名优先、无同名时退回模糊结果，按 `laborId` 去重，并缓存每个姓名的查询结果 3 分钟；返回 `{items, missing, errors}`。
 - **修改记录**：能力保存（单人 / 批量）与等级能力保存都会写入 `labour_logs`（`recordLabourLog()`，上限 5000），记录保存前后能力数、`added/removed`（一级能力）、`added_subs/removed_subs`（子能力）、`level_changes`（如「边拣边播组包上限: 2单 → 3单」）、操作者（`#识别码 备注` 或 `admin`）与 IP。查询接口 `GET /api/labour/logs` 需管理员会话，数据管理页「劳动能力修改记录」面板与统计页操作日志均可查看。
 - **分组管理**：姓名组 / 能力组 / 快速切换规则统一存 SQLite `labour_groups`（`type` + `name` + `data` JSON），由 `/api/labour/groups` CRUD 维护，所有已授权设备共用。首次启动且整表为空时写入默认值：6 个能力组（拣货/补货/上架收货/盘点巡检/品质处置/移库）与 2 条快速切换规则（后场模式：关闭前场合流拣货、开启后场合流拣货+拣打一体；前场模式反向）。`name` 同类型内唯一，`data` 按类型做白名单规范化（姓名组最多 30 人）。能力组与快速切换规则的 `data` 均可携带 `levels:{code:{value,name}}` 配置等级能力；快速切换规则的 `levels` 在应用规则时生效（单人写入编辑器选择、姓名组批量逐人调用等级能力保存接口），能力组的 `levels` 仅随组保存/回显、由快速切换规则引用。快速切换选项顺序由 `sort` 控制，`POST /api/labour/groups/reorder` 按提交的 `ids` 顺序事务内重写。
 - **访问控制**：所有 labour 接口使用 `requireLabourAccess`——管理员 `X-Admin-Token` 会话有效，或请求头 `X-Device-Id` 对应的 `device_auth` 记录 `status=1` 时放行；否则返回 401 `device-required` / 403 `device-unauthorized`。`labour.html` 不再要求管理员登录，页面展示本机四位识别码并每 3 秒轮询授权状态，授权后自动进入。
 - **前端 `labour.js`**：`state` 持有人员列表、分页、`catalog`（可配置能力 + 该人已有但不可配置的能力合并，后者 `configurable:false` 只读）、`selected`（code→子能力选择）、`subOptions / subFetched`、`levelConfigs / levelSelected`（等级能力）、筛选词；所有请求自动携带 `X-Device-Id`。`searchPeople()` 与 `queryNameGroup()` 成功后都会调用 `closeEditor()` 关闭编辑器并清空 `editing/selected/levelSelected` 等编辑态，避免查询新人员后误改上一位。`openEditor()` 渲染两列能力卡片；分区优先级：常用能力（`COMMON_CAP_CODES`，按预设顺序）→ 等级能力（下拉，紧跟常用能力）→ 服务端能力组（`capGroups`，仅分组展示、不自动勾选）→ 其他能力（**默认折叠**，点击标题展开，筛选时自动展开并显示为「匹配结果」）；每个分区内已勾选（已打开）的能力自动前置；能力组始终完整展示组内能力（可与常用能力重复），同一能力在多个组中只出现在第一个命中的组；勾选且 `allowSubCap` 的能力：子能力超过 5 项时默认折叠，点击「展开二级能力」后才显示；5 项及以下直接展示；**子能力允许不选**（按空数组提交）；保存成功后同步本地 `capacities` 并刷新列表中的能力数；等级能力只提交有变化的项，成功后同步本地 `levelCapacities`。保存成功后**不关闭编辑器**，成功提示改用 `showToast`（不再写 `#editorMsg`），并通过 `markSavedChanges()` 给本次变更的一级能力卡片（`.cap-item.changed`）与等级能力行（`.level-cap-row.changed`）加橙色高亮，3 秒后自动清除（切换编辑对象或重新保存会重置）。
 - **快速切换**：编辑器「快速切换」栏按服务端规则渲染按钮（顺序即 `sort`，管理面板可用 ↑/↓ 调整；按钮为压缩样式）。点击后只处理规则中的 `off`（取消勾选）与 `on`（勾选），其余已选能力及已选子能力保持不变；`offSubs` 指定子能力时仅移除这些子能力、保留父能力，`onSubs` 指定子能力时连同父能力一起勾选；规则带 `levels` 时同时把等级能力写入当前编辑对象（保存时提交）。新开启且支持子能力的能力会按需批量拉取子选项。规则在「分组设置 → 快速切换」标签页维护（规则名 + 关闭/开启能力 + 等级能力，勾选父能力后可继续勾选子能力，禁止同一能力同时出现在开启和关闭中）。
-- **姓名组批量切换**：姓名组查询成功后，表格上方渲染「组内快速切换」；点击规则会对组内每人按其现有能力应用同一规则，前端**逐人**调用 `POST /api/labour/capacity-batch`（每人 1 条，两次之间随机等待 800–1600ms，替代原先整批提交），并在组内切换栏展示进度条与「正在应用能力（姓名）x / y（百分比）」；仅规则涉及的能力被改动；规则带 `levels` 时再逐人调用 `POST /api/labour/level-capacity/:laborId`（同样实时刷新进度），结束后状态栏汇总能力与等级能力的成功/失败人数。
+- **姓名组批量切换**：姓名组查询成功后，表格上方渲染「组内快速切换」；点击规则会对组内每人按其现有能力应用同一规则，前端**逐人**调用 `POST /api/labour/capacity-batch`（每人 1 条，两次之间随机等待 800–1600ms，替代原先整批提交），并在组内切换栏展示进度条与「正在应用能力（姓名）x / y（百分比）」；仅规则涉及的能力被改动；规则带 `levels` 时再逐人调用 `POST /api/labour/level-capacity/:laborId?batch=1`（同样随机间隔 800–1600ms，走批量限流桶），结束后状态栏汇总能力与等级能力的成功/失败人数。
 - **确认弹窗**：页面内所有删除/批量应用确认改用 `confirmLabour()` 自建弹窗（返回 Promise，支持危险操作红色按钮、点遮罩 / Esc 取消、Enter 确认），不再使用 `window.confirm`。
-- **子能力缓存**：前端 `subOptionCache`（页面级）与服务端 `subCapacityCache`（10 分钟）双层缓存；能力配置加载后一次性预取所有支持子能力的一级能力，后续个人编辑、能力组与快速切换配置均复用缓存，不重复请求上游。
+- **子能力缓存**：前端 `subOptionCache`（页面级）与服务端 `subCapacityCache`（**当天缓存**，跨天重新拉取）双层缓存；能力配置加载后一次性预取所有支持子能力的一级能力，后续个人编辑、能力组与快速切换配置均复用缓存，不重复请求上游。
 - **姓名组**：分组保存在服务端 `labour_groups`（`type=name`，`data={names,members}`），支持在「管理分组 → 姓名组」中新增/编辑/删除，每组最多 30 人、姓名可用逗号/顿号/分号/换行分隔。点击组标签调用 `POST /api/labour/group-query`，结果合并为一张不分页的人员表；状态栏汇总「组内命中人数 / 未找到姓名 / 查询失败姓名」。查询成功后会把组内成员的 `{name, workNo, laborId}` 写回 `members`；每行「移出分组」按工号（无工号时按 `laborId`，再回退姓名）定位，避免同名误删；组内清空后自动删除分组。**同名不同工号**：首次查询返回全部同名匹配并写入 `members`；之后查询先用 `members` 的工号过滤结果（`filterGroupPeople`），因此移出的人不会再次出现，未返回的姓名则保留原工号记录。
+- **显示离职人员**：`queryLabours()` 默认过滤 `workStatus=INACTIVE`（离职/停用），入参 `includeInactive` 为 `true` 时保留；`GET /api/labour/query` 用 `?includeInactive=1` 开启，并把本页被过滤的条数作为 `hiddenInactive` 返回，前端在状态栏提示「（已隐藏 N 名离职人员）」。`POST /api/labour/group-query` 支持 `{names, includeInactive}`，姓名缓存按「姓名 + 是否含离职」分键。页面搜索行的「显示离职人员」为开关型按钮（`.btn-outline.active`），状态存于 `state.includeInactive`，切换后按当前姓名或当前姓名组重新查询，列表状态列对 `INACTIVE` 显示「离职」。
+- **姓名搜索**：`GET /api/labour/fuzzy-users?name=`（`requireLabourAccess`，**不做 5 秒限流**）转发 UMS 用户中心 `GET {UMS_USER_BASE}/base/userManager/queryByFuzzyText.json?fuzzyText=`（默认 `https://ums.hemaos.com`，Origin/Referer 取 `UMS_USER_ORIGIN`，复用同一份 cookie，`reason` 判定与 labour 接口一致）。返回 `{success,items:[{code,key,name,disable}]}`（上游 `code/key/value/disable` 映射而来），服务端按关键词缓存 3 分钟（上限 200 条）。前端在输入框 `input` 事件后防抖 250ms 调该接口（带请求序号丢弃过期结果）：在输入框下方渲染 `.name-picker` 下拉菜单（同名合并并标注「同名 N 人」），点选后以该姓名调用 `runLabourQuery()`，点击菜单外或 `Esc` 收起；直接点「查询」/回车则按输入内容查询，并把已获取到的同名人数附加到状态栏「（UMS 同名 N 人）」；接口失败或返回空时静默隐藏菜单，不影响查询。翻页（`searchPeople(false)`）不再重复姓名搜索。**该接口只用于姓名搜索，人员与能力仍来自 `/api/labour/query`（`queryByCondition`）**。
 - **页面加载**：`labour.html` 与其他页面一致，用 `document.write` 注入带版本号的 `common.js` / `labour.js` / `labour.css`；`common.js` 的 `PAGE_JS_MAP` 登记 `'labour.html': 'labour.js'`。该页未引入 `style.css`，因此 `labour.css` 内单独定义了 `.toast`（`showToast` 依赖）样式，避免保存成功等提示不可见。
 
 ---
@@ -420,6 +422,8 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 | `UMS_BARCODE_URL` | `ums.hemaos.com/.../querySearchItemWithCargoOwner.json` | 条码补全接口（新门户接口不返回条码，缺失时按 skuCode 回查） |
 | `UMS_LABOUR_BASE` | `atp-middleware.hemaos.com/portalApi` | 劳动能力接口基址（hema-labour.js） |
 | `UMS_LABOUR_ORIGIN` | `portalpro.hemaos.com` | 劳动能力接口的 Origin / Referer |
+| `UMS_USER_BASE` | `ums.hemaos.com` | UMS 用户中心基址（仅姓名搜索 `queryByFuzzyText`） |
+| `UMS_USER_ORIGIN` | 同 `UMS_USER_BASE` | UMS 用户中心的 Origin / Referer |
 
 ---
 
