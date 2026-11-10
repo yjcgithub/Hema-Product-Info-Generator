@@ -21,7 +21,8 @@ var PAGE_JS_MAP = {
     'data-management.html': 'data-management.js',
     'stats.html': 'stats.js',
     'zcode.html': 'zcode.js',
-    'labour.html': 'labour.js'
+    'labour.html': 'labour.js',
+    'batch.html': 'batch.js'
 };
 
 // 获取当前页面 HTML 文件名

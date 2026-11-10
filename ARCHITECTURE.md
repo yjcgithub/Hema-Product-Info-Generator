@@ -74,6 +74,7 @@ Hema-Product-Info-Generator/
 │   ├── db.js                        # SQLite 持久化层：建库建表、meta 读写、首次 JSON 导入
 │   ├── hema-ums.js                  # 盒马 UMS 商品查询客户端：cookie 缓存 + 失效刷新重试
 │   ├── hema-labour.js               # 盒马劳动能力客户端：人员查询 / 能力配置 / 保存
+│   ├── hema-batch.js                # 盒马批次单状态监控客户端（production-board，只读）
 │   ├── data.db                      # SQLite 数据库（商品/黑名单/条码记录/公告），WAL 模式
 │   ├── auth.js                      # 认证工厂：口令校验、会话管理、登录限流
 │   ├── logger.js                    # 日志：三级类型写入、按天轮转、分层检索、30 天清理
@@ -358,6 +359,15 @@ Hema-Product-Info-Generator/
 - **姓名搜索**：`GET /api/labour/fuzzy-users?name=`（`requireLabourAccess`，**不做 5 秒限流**）转发 UMS 用户中心 `GET {UMS_USER_BASE}/base/userManager/queryByFuzzyText.json?fuzzyText=`（默认 `https://ums.hemaos.com`，Origin/Referer 取 `UMS_USER_ORIGIN`，复用同一份 cookie，`reason` 判定与 labour 接口一致）。返回 `{success,items:[{code,key,name,disable}]}`（上游 `code/key/value/disable` 映射而来），服务端按关键词缓存 3 分钟（上限 200 条）。前端在输入框 `input` 事件后防抖 250ms 调该接口（带请求序号丢弃过期结果）：在输入框下方渲染 `.name-picker` 下拉菜单（同名合并并标注「同名 N 人」），点选后以该姓名调用 `runLabourQuery()`，点击菜单外或 `Esc` 收起；直接点「查询」/回车则按输入内容查询，并把已获取到的同名人数附加到状态栏「（UMS 同名 N 人）」；接口失败或返回空时静默隐藏菜单，不影响查询。翻页（`searchPeople(false)`）不再重复姓名搜索。**该接口只用于姓名搜索，人员与能力仍来自 `/api/labour/query`（`queryByCondition`）**。
 - **页面加载**：`labour.html` 与其他页面一致，用 `document.write` 注入带版本号的 `common.js` / `labour.js` / `labour.css`；`common.js` 的 `PAGE_JS_MAP` 登记 `'labour.html': 'labour.js'`。该页未引入 `style.css`，因此 `labour.css` 内单独定义了 `.toast`（`showToast` 依赖）样式，避免保存成功等提示不可见。
 
+### 5.10 批次单状态监控（hema-batch.js）
+
+- **上游**：`POST {UMS_BATCH_BASE}/getPackageOrderBatchList`（默认 `https://production-board.hemaos.com/production/workbench`），body 固定 `{merchantCode, shopCode}`（默认 `HM` / `20005`，可用 `UMS_BATCH_MERCHANT_CODE` / `UMS_BATCH_SHOP_CODE` 覆盖）。只读接口，无写操作。
+- **登录态**：与劳动能力共用 cookie 接口（`UMS_COOKIE_URL` 返回 `{cookie, backup}`），Cookie 内 `X-XSRF-TOKEN` 同步到 `xsrf-token` 请求头；Origin / Referer 默认 `https://portalpro.hemaos.com` 的 `productionSupervisorWorkbench.html`（`UMS_BATCH_ORIGIN` / `UMS_BATCH_REFERER` 可覆盖）。主账号失败自动切换备用账号，302/401/403 时刷新 cookie 重试一次。
+- **接口**：`GET /api/batch/orders`（`requireLabourAccess`，`?refresh=1` 跳过缓存）。返回 `{success,items,total,fetchedAt,cached}`；服务端缓存 15 秒（页面 30 秒轮询 + 多设备共用），不做 5 秒限流。
+- **批次明细**：`GET /api/batch/orders/:batchOrderNo`（`requireLabourAccess`，`?refresh=1`）转发 `POST {UMS_BATCH_BASE}/getPickOrderBatchRelationship`（body 追加 `batchOrderNo`），返回 `{success,data:{batchOrderNo,status(statusText),optTime,partCancel,tags,pickOrders:[{pickOrderNo,status(statusText),areaCode,areaName,total,finish,taskGroupNo,tags,hangUp,pickDuration,skus:[{code,name,status,statusText,need,actual,location,unit,cancel,tags}]}]},fetchedAt,cached}`；按批次号缓存 15 秒（Map，上限 500 条），仅点击展开时请求。
+- **字段规范化**：`batchOrderNo / waveOrderNo / status(statusText) / beforeStatus(beforeStatusText) / cancelTime / optTime / taskType / mergeType / urgency / taskGrouped / pick|warehouse|delivery|sla {remain,threshold,percentage} / containers[{partitionName,containerCode,recognitionDesc,recognition,virtualContainer,pickerName,pickFinishTimedOut,pickTaskGroupNo}]`。`remain` 为剩余秒数（负数=已超时），`percentage` 为 0–1 的进度值。上游状态码已收录 `toPick / picking / toPackage / packaging / outStoreWaiting / cancel`，其余原样展示。
+- **前端**：`batch.html` + `batch.js` + `batch.css`，复用本机授权流程（未授权显示四位识别码，每 3 秒轮询）；顶部筛选（批次/波次单号、批次作业时长 > N 分钟、查询）与右上角「刷新」（`?refresh=1` 跳过缓存）；状态标签页固定五类并显示数量：`toPick`+`picking` → 「待拣货与拣货中」、`toPackage` → 「待打包」、`packaging` → 「打包中」、`outStoreWaiting` → 「未过机」、`cancel` → 「已取消」；未收录的码会自动追加独立标签；两类表格列不同——**在途批次**：状态圆点（`toPick` 橙、`picking` 蓝、其他灰）、批次/波次单号（批次号蓝色链接、波次号灰色、任务组由 `pickTaskGroupNo` 末 3 位生成「组NNN」）、合流情况（按 `pickContainerVOS[].partitionName` 是否含前场/后场推出「纯后场 / 合流 / 纯前场」）、待拣货（未派人的分区）、拣货中（已派人分区·拣货人）、拣货挂起（`hangUp`）、对应滑道（`packageTunnelNo`）、对应拣货容器（`containerCode`）、批次作业时长（`batchOptTime` 秒 → `1416'58"`）、仓内剩余（`warehouse`）/ 履约剩余（`delivery`）进度条（宽度取 `percentage`，文字取 `remain`）；**已取消批次**：当前作业人（拣货人 → 打包人）、取消时间（`cancelTime`）、取消环节（`beforeCancelSatatusText`）、批次作业时长。默认 30 秒自动刷新（后台标签页不轮询）。点击批次号弹出「批次单拣货明细」：按「批次单卡片（时长 + 全部/部分取消）→ 状态 → 拣货单卡片（分区 / 任务组 / 标签）→ SKU 列表（编码、库位、数量单位、名称、标签）」纵向流程展示，底部为状态颜色图例，支持 × / 遮罩 / `Esc` 关闭，明细前端缓存 30 秒。入口为 `tm.html` 导航「批次监控」（本机授权后显示）。
+
 ---
 
 ## 6. 数据存储与文件格式
@@ -424,6 +434,9 @@ logs/      {access|action|error}-YYYY-MM-DD.log
 | `UMS_LABOUR_ORIGIN` | `portalpro.hemaos.com` | 劳动能力接口的 Origin / Referer |
 | `UMS_USER_BASE` | `ums.hemaos.com` | UMS 用户中心基址（仅姓名搜索 `queryByFuzzyText`） |
 | `UMS_USER_ORIGIN` | 同 `UMS_USER_BASE` | UMS 用户中心的 Origin / Referer |
+| `UMS_BATCH_BASE` | `production-board.hemaos.com/production/workbench` | 批次单监控接口基址（hema-batch.js） |
+| `UMS_BATCH_ORIGIN` / `UMS_BATCH_REFERER` | `portalpro.hemaos.com` / 其 `pages/productionSupervisorWorkbench.html` | 批次单接口的 Origin / Referer |
+| `UMS_BATCH_MERCHANT_CODE` / `UMS_BATCH_SHOP_CODE` | `HM` / `20005` | 批次单查询的商户号 / 门店号 |
 
 ---
 

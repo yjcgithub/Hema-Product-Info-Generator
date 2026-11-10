@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -26,7 +26,11 @@ const state = {
     annEditingDraft: null,                          // 当前编辑中的公告草稿对象
     annImages: [],                                  // 公告图片 URL 列表（编辑中暂存）
     currentDiff: null,                              // 当前快照差异对比结果（added/removed/changed）
-    currentDiffTab: 'added'                         // 差异对比当前激活的标签页：'added' | 'removed' | 'changed'
+    currentDiffTab: 'added',                        // 差异对比当前激活的标签页：'added' | 'removed' | 'changed'
+    deviceAuthRows: [],                             // 授权设备列表（全部）
+    deviceAuthPage: 1,                              // 授权管理当前页码
+    deviceAuthPageSize: 10,                         // 授权管理每页条数
+    deviceAuthKeyword: ''                           // 授权码搜索关键词
 };
 
 // ====== 公告图片管理样式 ======
@@ -150,7 +154,14 @@ const dom = {
     featureStatus: document.getElementById('featureStatus'),
     deviceAuthRefreshBtn: document.getElementById('deviceAuthRefreshBtn'),
     deviceAuthStatus: document.getElementById('deviceAuthStatus'),
-    deviceAuthBody: document.getElementById('deviceAuthBody')
+    deviceAuthBody: document.getElementById('deviceAuthBody'),
+    deviceAuthSearch: document.getElementById('deviceAuthSearch'),
+    deviceAuthCleanupBtn: document.getElementById('deviceAuthCleanupBtn'),
+    deviceAuthPrevBtn: document.getElementById('deviceAuthPrevBtn'),
+    deviceAuthNextBtn: document.getElementById('deviceAuthNextBtn'),
+    deviceAuthPageInfo: document.getElementById('deviceAuthPageInfo'),
+    batchPollStatus: document.getElementById('batchPollStatus'),
+    batchPollResumeBtn: document.getElementById('batchPollResumeBtn')
 };
 
 // ====== 初始化 ======
@@ -419,6 +430,23 @@ function bindEvents() {
     dom.snapRefreshBtn.addEventListener('click', loadSnapshots);
     if (dom.featureSaveBtn) dom.featureSaveBtn.addEventListener('click', saveFeatureSettings);
     if (dom.deviceAuthRefreshBtn) dom.deviceAuthRefreshBtn.addEventListener('click', loadDeviceAuthList);
+    if (dom.deviceAuthCleanupBtn) dom.deviceAuthCleanupBtn.addEventListener('click', cleanupUnauthorizedDevices);
+    if (dom.deviceAuthSearch) dom.deviceAuthSearch.addEventListener('input', function() {
+        state.deviceAuthKeyword = this.value.trim();
+        state.deviceAuthPage = 1;
+        renderDeviceAuthTable();
+    });
+    if (dom.deviceAuthPrevBtn) dom.deviceAuthPrevBtn.addEventListener('click', function() {
+        if (state.deviceAuthPage > 1) {
+            state.deviceAuthPage--;
+            renderDeviceAuthTable();
+        }
+    });
+    if (dom.deviceAuthNextBtn) dom.deviceAuthNextBtn.addEventListener('click', function() {
+        state.deviceAuthPage++;
+        renderDeviceAuthTable();
+    });
+    if (dom.batchPollResumeBtn) dom.batchPollResumeBtn.addEventListener('click', resumeBatchPolling);
     if (dom.deviceAuthBody) {
         dom.deviceAuthBody.addEventListener('click', function(e) {
             const btn = e.target.closest('button[data-device-action]');
@@ -544,6 +572,7 @@ function enterManagePanel() {
     loadAnnouncementAdmin();
     loadFeatureSettings();
     loadDeviceAuthList();
+    loadBatchPollStatus();
     applyUmsVisibility();
     loadLabourLogs();
 }
@@ -1966,19 +1995,112 @@ function saveFeatureSettings() {
         });
 }
 
+// ====== 批次单获取状态（cookie 失效降频 / 关闭） ======
+function fmtBatchPollTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(Number(ts));
+    const p2 = n => (n < 10 ? '0' : '') + n;
+    return (d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+}
+
+function renderBatchPollStatus(data) {
+    if (!dom.batchPollStatus) return;
+    const disabled = data.disabled === true;
+    const envDisabled = data.envDisabled === true;
+    if (envDisabled) {
+        dom.batchPollStatus.textContent = '获取已关闭（后端 BATCH_POLL_DISABLED=1，需修改环境变量后重启）';
+    } else if (disabled) {
+        dom.batchPollStatus.textContent = '获取已关闭：cookie 失效超过 1 天，需手动开启';
+    } else if (data.inWindow === false) {
+        const range = (data.windowStart || data.windowEnd)
+            ? '（' + (data.windowStart || '00:00') + ' ~ ' + (data.windowEnd || '23:59') + '）'
+            : '';
+        dom.batchPollStatus.textContent = '已暂停：当前不在执行时段' + range + '，到点自动恢复';
+    } else if (data.authFailAt) {
+        dom.batchPollStatus.textContent = 'cookie 失效（' + fmtBatchPollTime(data.authFailAt) +
+            ' 起），暂改为每 1 小时重试；超过 1 天将自动关闭获取' +
+            (data.lastFetchAt ? '（最近一次成功拉取：' + fmtBatchPollTime(data.lastFetchAt) + '）' : '');
+    } else {
+        const sec = Math.round((Number(data.intervalMs) || 0) / 1000);
+        const extra = [];
+        if (data.lastFetchAt) extra.push('最近成功 ' + fmtBatchPollTime(data.lastFetchAt));
+        if (data.activeItems) extra.push('在途 ' + data.activeItems + ' 条');
+        if (data.windowStart || data.windowEnd) {
+            extra.push('时段 ' + (data.windowStart || '00:00') + '~' + (data.windowEnd || '23:59'));
+        }
+        dom.batchPollStatus.textContent = '获取正常' + (sec ? '，每 ' + sec + ' 秒一次' : '') +
+            (data.nextPollAt ? '，下次 ' + fmtBatchPollTime(data.nextPollAt) : '') +
+            (extra.length ? '（' + extra.join('，') + '）' : '');
+    }
+    if (dom.batchPollResumeBtn) {
+        // 失效降频时也提供「立即重试」：不必等下一次 1 小时重试
+        dom.batchPollResumeBtn.style.display = ((disabled || !!data.authFailAt) && !envDisabled) ? '' : 'none';
+    }
+}
+
+function loadBatchPollStatus() {
+    if (!dom.batchPollStatus) return;
+    apiFetch('/batch/poll/status', { auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw data;
+            renderBatchPollStatus(data);
+        })
+        .catch(() => {
+            dom.batchPollStatus.textContent = '状态加载失败';
+        });
+}
+
+function resumeBatchPolling() {
+    if (!confirm('确定恢复批次单获取？请确认上游 cookie 已恢复正常。')) return;
+    if (dom.batchPollResumeBtn) dom.batchPollResumeBtn.disabled = true;
+    apiFetch('/batch/poll/resume', { method: 'POST', auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || '恢复失败');
+            showToast('已恢复批次单获取', 'success');
+            renderBatchPollStatus(data);
+        })
+        .catch(err => {
+            showToast('恢复失败：' + (err.message || '未知错误'), 'error');
+        })
+        .finally(() => {
+            if (dom.batchPollResumeBtn) dom.batchPollResumeBtn.disabled = false;
+        });
+}
+
 // ====== 授权管理（补货 / 移库 / 流水查询） ======
 function loadDeviceAuthList() {
     if (!dom.deviceAuthBody) return;
     dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载中...</td></tr>';
     apiFetch('/device-auth/list', { auth: true }).then(r => r.json()).then(data => {
         if (!data.success) throw data;
-        const rows = Array.isArray(data.data) ? data.data : [];
-        if (rows.length === 0) {
-            dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">暂无授权申请（访客点击「点击授权」后会出现在这里）</td></tr>';
-            if (dom.deviceAuthStatus) dom.deviceAuthStatus.textContent = '共 0 台设备';
-            return;
-        }
-        dom.deviceAuthBody.innerHTML = rows.map(r => {
+        state.deviceAuthRows = Array.isArray(data.data) ? data.data : [];
+        renderDeviceAuthTable();
+    }).catch(() => {
+        dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载失败</td></tr>';
+        if (dom.deviceAuthStatus) dom.deviceAuthStatus.textContent = '加载失败';
+    });
+}
+
+// 授权码搜索 + 分页渲染
+function renderDeviceAuthTable() {
+    if (!dom.deviceAuthBody) return;
+    const kw = state.deviceAuthKeyword.toLowerCase();
+    const rows = state.deviceAuthRows.filter(r => !kw || String(r.code || '').toLowerCase().indexOf(kw) >= 0);
+    const size = state.deviceAuthPageSize;
+    const maxPage = Math.max(1, Math.ceil(rows.length / size));
+    if (state.deviceAuthPage > maxPage) state.deviceAuthPage = maxPage;
+    if (state.deviceAuthPage < 1) state.deviceAuthPage = 1;
+    const start = (state.deviceAuthPage - 1) * size;
+    const pageRows = rows.slice(start, start + size);
+
+    if (!pageRows.length) {
+        dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">' +
+            (state.deviceAuthRows.length ? '没有匹配的授权码' : '暂无授权申请（访客点击「点击授权」后会出现在这里）') +
+            '</td></tr>';
+    } else {
+        dom.deviceAuthBody.innerHTML = pageRows.map(r => {
             const isAuthorized = r.authorized === true;
             const stateHtml = isAuthorized
                 ? '<span class="device-auth-state ok">已授权</span>'
@@ -1997,14 +2119,43 @@ function loadDeviceAuthList() {
                 '<td class="device-auth-actions">' + toggleBtn + remarkBtn + deleteBtn + '</td>' +
                 '</tr>';
         }).join('');
-        const pending = rows.filter(r => r.authorized !== true).length;
-        if (dom.deviceAuthStatus) {
-            dom.deviceAuthStatus.textContent = '共 ' + rows.length + ' 台设备，待授权 ' + pending + ' 台';
-        }
-    }).catch(() => {
-        dom.deviceAuthBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载失败</td></tr>';
-        if (dom.deviceAuthStatus) dom.deviceAuthStatus.textContent = '加载失败';
-    });
+    }
+
+    const pending = state.deviceAuthRows.filter(r => r.authorized !== true).length;
+    if (dom.deviceAuthStatus) {
+        let text = '共 ' + state.deviceAuthRows.length + ' 台设备，待授权 ' + pending + ' 台';
+        if (kw) text += ' · 匹配 ' + rows.length + ' 条';
+        dom.deviceAuthStatus.textContent = text;
+    }
+    if (dom.deviceAuthPageInfo) {
+        dom.deviceAuthPageInfo.textContent = state.deviceAuthPage + '/' + maxPage + ' (共' + rows.length + '条)';
+    }
+    if (dom.deviceAuthPrevBtn) dom.deviceAuthPrevBtn.disabled = state.deviceAuthPage <= 1;
+    if (dom.deviceAuthNextBtn) dom.deviceAuthNextBtn.disabled = state.deviceAuthPage >= maxPage;
+}
+
+// 一键删除「未授权且未备注」的设备
+function cleanupUnauthorizedDevices() {
+    if (!confirm('确定删除所有「未授权」且「没有备注」的设备？\n已授权或有备注的设备不会被删除；删除后这些设备需重新申请授权。')) return;
+    if (dom.deviceAuthCleanupBtn) dom.deviceAuthCleanupBtn.disabled = true;
+    apiFetch('/device-auth/cleanup', { method: 'POST', auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || '清除失败');
+            if (data.deleted) {
+                showToast('已删除 ' + data.deleted + ' 台未授权且未备注的设备', 'success');
+            } else {
+                showToast('没有「未授权且未备注」的设备', 'warning');
+            }
+            state.deviceAuthPage = 1;
+            loadDeviceAuthList();
+        })
+        .catch(err => {
+            showToast('清除失败：' + (err.message || '未知错误'), 'error');
+        })
+        .finally(() => {
+            if (dom.deviceAuthCleanupBtn) dom.deviceAuthCleanupBtn.disabled = false;
+        });
 }
 
 function deleteDeviceAuth(code) {

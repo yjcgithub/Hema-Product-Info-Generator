@@ -13,6 +13,7 @@
 - **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；条码框下拉与商品名称框下拉（支持名称文本检索）也提供入口，选中候选即补录入库。补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
 - **导入黑名单**：条码 / 编码精确匹配、名称模糊匹配；命中项在**增量合并**时跳过（全量替换时忽略黑名单）。
 - **劳动能力管理**：按姓名 / 姓名组查询人员并勾选保存劳动能力，支持**等级能力**（如「边拣边播组包上限」）、常用能力置顶与其他能力折叠、能力组 / 快速切换规则（可配等级能力、可排序）、姓名组批量应用；修改明细写入 `labour_logs`，可在数据管理页查看。需本机授权（四位识别码）。
+- **批次单状态监控**：只读展示批次单（状态分组标签、批次/波次单号、任务组、合流情况、待拣货/拣货中分区、仓内/履约剩余时间进度条、取消时间/环节、批次作业时长），支持批次/波次号与作业时长筛选、30 秒自动刷新；点击批次号查看「批次单 → 拣货单 → SKU」明细流程。需本机授权。
 - **公告系统**：多公告，支持顶部横幅与强提醒弹窗，可上传图片。
 - **统计与日志**：使用量看板，访问 / 操作 / 错误三类日志按天轮转并可检索。
 - **版本更新推送**：SSE 实时推送 + 45 秒轮询兜底，提示用户刷新加载新版本。
@@ -40,6 +41,7 @@ Hema-Product-Info-Generator/
 │   ├── data-management.html/.js/.css        # 数据管理后台
 │   ├── stats.html / stats.js / stats.css    # 使用量看板
 │   ├── labour.html / labour.js / labour.css  # 劳动能力查询 / 修改
+│   ├── batch.html / batch.js / batch.css     # 批次单状态监控（只读）
 │   ├── api-debug.html/.js/.css              # API 调试
 │   ├── common.js / scanner.js               # 公共库 / 扫码
 │   ├── style.css / index.html
@@ -49,6 +51,7 @@ Hema-Product-Info-Generator/
 │   ├── db.js / data.db       # SQLite 持久化层 / 数据库文件
 │   ├── hema-ums.js           # 盒马 UMS 商品查询客户端（cookie 缓存 + 刷新重试）
 │   ├── hema-labour.js        # 盒马劳动能力客户端（人员查询 / 能力配置 / 保存）
+│   ├── hema-batch.js         # 盒马批次单监控客户端（production-board，只读）
 │   ├── auth.js / logger.js   # 认证 / 日志
 │   ├── package.json / .env
 │   ├── products.json / products_s.json      # 首次导入源 / 回滚备份
@@ -126,6 +129,9 @@ http://localhost:3000/tm.html
 | `UMS_LABOUR_ORIGIN` | `https://portalpro.hemaos.com` | 劳动能力接口的 Origin / Referer |
 | `UMS_USER_BASE` | `https://ums.hemaos.com` | UMS 用户中心基址（仅姓名搜索 `queryByFuzzyText`） |
 | `UMS_USER_ORIGIN` | 同 `UMS_USER_BASE` | UMS 用户中心的 Origin / Referer |
+| `UMS_BATCH_BASE` | `https://production-board.hemaos.com/production/workbench` | 批次单状态监控接口基址 |
+| `UMS_BATCH_ORIGIN` / `UMS_BATCH_REFERER` | `https://portalpro.hemaos.com` / 其 `pages/productionSupervisorWorkbench.html` | 批次单接口的 Origin / Referer |
+| `UMS_BATCH_MERCHANT_CODE` / `UMS_BATCH_SHOP_CODE` | `HM` / `20005` | 批次单查询的商户号 / 门店号 |
 | `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
 | `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
 
@@ -180,6 +186,8 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/labour/level-configs` | 等级能力配置（需本机授权，如「边拣边播组包上限」及可选值；**当天缓存**，`?refresh=1` 强制刷新；不限流） |
 | POST | `/api/labour/level-capacity/:laborId` | 保存某人的等级能力（需本机授权，`{levelCapacities:[{code,value:{name,value}}]}`；服务端按配置自动补齐 `name`；批量应用加 `?batch=1` 使用独立限流桶） |
 | GET | `/api/labour/logs` | 劳动能力修改记录（鉴权，`?page=&pageSize=&keyword=`；含能力增删与等级变更明细） |
+| GET | `/api/batch/orders` | 批次单状态监控（需本机授权，`?refresh=1` 跳过缓存；只读，服务端缓存 15 秒） |
+| GET | `/api/batch/orders/:batchOrderNo` | 批次拣货单 / SKU 明细（需本机授权，`?refresh=1`；只读，服务端缓存 15 秒） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
 

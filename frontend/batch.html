@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>批次单状态监控 - 条码生成器</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <link rel="preconnect" href="https://api.yjmc.xyz" crossorigin>
+    <link rel="preconnect" href="https://zh.yjmc.xyz">
+    <script>
+        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="batch.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+</head>
+<body>
+<div class="page">
+    <!-- 本机授权卡片 -->
+    <section id="authCard" class="card auth-card" style="display:none;">
+        <h2>本机授权</h2>
+        <p class="sub">批次单监控需要本机授权。请将下方识别码告知管理员，在「数据管理 → 授权管理」中完成授权，授权后本页会自动进入。</p>
+        <div class="device-code" id="deviceCode">----</div>
+        <p class="sub" id="authStatus">正在获取本机识别码…</p>
+    </section>
+
+    <!-- 主面板：标题 / 刷新 / 筛选 / 状态分页 / 表格 同属一个卡片 -->
+    <main id="mainPanel" style="display:none;">
+        <section class="card">
+            <header class="page-header">
+                <div class="header-left">
+                    <a href="data-management.html" class="back-link">← 返回管理</a>
+                    <h1>批次单状态监控</h1>
+                </div>
+                <div class="header-right">
+                    <label class="auto-refresh" title="开启后每 30 秒自动向后端拉取最新批次单">
+                        <input type="checkbox" id="autoRefreshToggle" checked>
+                        <span>自动更新</span>
+                    </label>
+                    <button type="button" id="refreshBtn" class="refresh-btn"><span class="refresh-icon">↻</span> 刷新</button>
+                </div>
+            </header>
+            <div class="filter-row">
+                <input type="text" id="keywordInput" class="filter-input" placeholder="批次/波次单号" autocomplete="off">
+                <input type="text" id="pickerInput" class="filter-input filter-picker" placeholder="拣货人员" autocomplete="off">
+                <input type="text" id="tunnelInput" class="filter-input filter-tunnel" placeholder="对应滑道" autocomplete="off" style="display:none;">
+                <span class="filter-label">批次作业时长 &gt;</span>
+                <input type="number" id="durationInput" class="filter-input filter-number" placeholder="请输入整数" min="0" autocomplete="off">
+                <span class="filter-label">分钟</span>
+                <button type="button" id="searchBtn" class="btn btn-outline">查询</button>
+                <span id="queryStatus" class="status"></span>
+            </div>
+            <div class="status-tabs" id="statusTabs"></div>
+            <div class="stat-row">
+                <div class="stat-bar" id="batchStat" title="点击刷新统计（5 秒内最多一次）"></div>
+                <span class="stat-spin" id="batchStatSpin"></span>
+            </div>
+            <div class="table-wrap">
+                <table class="batch-table">
+                    <thead id="batchHead"></thead>
+                    <tbody id="batchBody">
+                        <tr><td class="empty" colspan="11">加载中…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager" id="historyPager" style="display:none;">
+                <span class="pager-info" id="pagerInfo"></span>
+                <button type="button" id="pagerPrev" class="pager-btn">上一页</button>
+                <button type="button" id="pagerNext" class="pager-btn">下一页</button>
+                <span class="pager-label">每页</span>
+                <select id="pagerSize" class="pager-select">
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                </select>
+                <span class="pager-label">条</span>
+            </div>
+        </section>
+    </main>
+</div>
+
+<!-- 批次单拣货明细 -->
+<div class="modal" id="detailModal" style="display:none;">
+    <div class="modal-mask" id="detailMask"></div>
+    <div class="modal-panel">
+        <div class="modal-header">
+            <span>批次单拣货明细</span>
+            <button type="button" id="detailCloseBtn" class="modal-close" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body" id="detailBody"></div>
+        <div class="flow-legend">
+            <span class="legend-item"><i class="legend-dot" style="background:#d99c34"></i>待拣货</span>
+            <span class="legend-item"><i class="legend-dot" style="background:#4e7ef5"></i>拣货中</span>
+            <span class="legend-item"><i class="legend-dot" style="background:#52c41a"></i>拣货完成</span>
+            <span class="legend-item"><i class="legend-dot" style="background:#ff7161"></i>已取消</span>
+            <span class="legend-item"><i class="legend-dot" style="background:#8c8c8c"></i>已挂起</span>
+        </div>
+    </div>
+</div>
+
+<script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+<script>document.write('<script src="batch.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+</body>
+</html>

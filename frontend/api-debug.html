@@ -293,6 +293,20 @@
                 </li>
             </ul>
 
+            <h4 class="api-category">批次单监控 (/api/batch)</h4>
+            <ul class="api-list">
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/batch/orders?refresh=1</span>
+                    <span class="desc">批次单状态监控（需 X-Device-Id 本机授权；只读，转发 production-board 批次单接口，服务端缓存 15 秒；返回 items / total / fetchedAt / cached）</span>
+                </li>
+                <li>
+                    <span class="method method-get">GET</span>
+                    <span class="path">/api/batch/orders/:batchOrderNo?refresh=1</span>
+                    <span class="desc">批次拣货单 / SKU 明细（需 X-Device-Id 本机授权；转发 getPickOrderBatchRelationship，按批次号缓存 15 秒）</span>
+                </li>
+            </ul>
+
             <h4 class="api-category">普通商品 (/api/products)</h4>
             <ul class="api-list">
                 <li>

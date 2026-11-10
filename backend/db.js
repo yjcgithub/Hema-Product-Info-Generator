@@ -148,6 +148,14 @@ CREATE TABLE IF NOT EXISTS query_logs (
   device_remark TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_query_logs_type_id ON query_logs(type, id);
+
+-- 批次单历史（后端每次定时拉取时，把从实时列表消失的批次归档；data 为整条批次快照 JSON）
+CREATE TABLE IF NOT EXISTS batch_history (
+  batch_order_no TEXT PRIMARY KEY,
+  data           TEXT NOT NULL,
+  archived_at    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_batch_history_time ON batch_history(archived_at);
 `);
 
 // 迁移：老库的 products 表补 deptName 列（SQLite 的 ADD COLUMN 无 IF NOT EXISTS，先探测）

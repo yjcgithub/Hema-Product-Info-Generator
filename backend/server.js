@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -10,6 +10,7 @@ const { createAuth } = require(path.join(__dirname, 'auth'));
 const { db, getMeta, setMeta } = require(path.join(__dirname, 'db'));
 const ums = require(path.join(__dirname, 'hema-ums'));
 const labour = require(path.join(__dirname, 'hema-labour'));
+const batch = require(path.join(__dirname, 'hema-batch'));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -106,8 +107,9 @@ const WATCHED_FILES = [
   'data-management.js', 'data-management.css',
   'stats.js', 'stats.css',
   'labour.js', 'labour.css',
+  'batch.js', 'batch.css',
   'index.html', 'tm.html',
-  'stats.html', 'zcode.html', 'labour.html',
+  'stats.html', 'zcode.html', 'labour.html', 'batch.html',
   'weight-barcode.html', 'time-barcode.html',
   'data-management.html', 'api-debug.html'
 ];
@@ -2141,6 +2143,9 @@ computeContentVersion().then(version => {
   console.log(`[version] ==================== 版本计算完成 ====================`);
 });
 
+// 批次单后端定时拉取：页面关闭后仍持续获取，并把结束的批次归档为历史
+batch.startBatchPolling();
+
 if (FRONTEND_URL) {
   setInterval(async () => {
     const newVersion = await computeContentVersion();
@@ -2270,6 +2275,9 @@ const deviceAuthInsert = db.prepare('INSERT INTO device_auth (device_id, code, r
 const deviceAuthListStmt = db.prepare('SELECT * FROM device_auth ORDER BY status ASC, created_at DESC');
 const deviceAuthUpdateStmt = db.prepare('UPDATE device_auth SET status = ?, remark = ?, authorized_at = ? WHERE code = ?');
 const deviceAuthDeleteStmt = db.prepare('DELETE FROM device_auth WHERE code = ?');
+// 未授权且未填备注的设备（一键清理目标）
+const deviceAuthCleanupListStmt = db.prepare("SELECT code FROM device_auth WHERE status = 0 AND TRIM(COALESCE(remark, '')) = ''");
+const deviceAuthCleanupStmt = db.prepare("DELETE FROM device_auth WHERE status = 0 AND TRIM(COALESCE(remark, '')) = ''");
 
 // 设备标识：前端 localStorage 中的随机 UUID（只允许字母数字、下划线、短横线）
 function normalizeDeviceId(value) {
@@ -2356,6 +2364,14 @@ app.delete('/api/device-auth/:code', requireAdmin, (req, res) => {
   deviceAuthDeleteStmt.run(code);
   logAction(req, 'device_delete', 'device_auth', { code, deviceId: row.device_id, remark: row.remark || '' });
   res.json({ success: true });
+});
+
+// 管理：一键删除未授权且未备注的设备
+app.post('/api/device-auth/cleanup', requireAdmin, (req, res) => {
+  const codes = deviceAuthCleanupListStmt.all().map(r => r.code);
+  const info = deviceAuthCleanupStmt.run();
+  if (info.changes) logAction(req, 'device_cleanup', 'device_auth', { deleted: info.changes, codes });
+  res.json({ success: true, deleted: info.changes });
 });
 
 // ====== 公告（多公告系统） ======
@@ -3455,6 +3471,80 @@ app.get('/api/labour/logs', requireAdmin, (req, res) => {
   }
 });
 
+// ====== 批次单状态监控（生产看板，只读） ======
+// GET /api/batch/orders?refresh=1：在途 / 已取消批次单列表
+// 服务端缓存 15 秒：页面 30 秒轮询 + 多设备共用，避免重复请求上游
+app.get('/api/batch/orders', requireLabourAccess, async (req, res) => {
+  const result = await batch.queryPackageOrders({ refresh: req.query.refresh === '1' });
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询批次单失败', reason: result.reason || '' });
+  res.json({
+    success: true,
+    items: result.items,
+    total: result.items.length,
+    fetchedAt: result.fetchedAt,
+    cached: !!result.cached
+  });
+});
+
+// GET /api/batch/pick-status?refresh=1：拣货状态监控（上游各拣货分区 × 状态单数）
+// 统计条口径与工作台「拣货状态监控」面板一致，服务端缓存 10 秒
+app.get('/api/batch/pick-status', requireLabourAccess, async (req, res) => {
+  const result = await batch.queryPickWorkStatus({ refresh: req.query.refresh === '1' });
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询拣货状态失败', reason: result.reason || '' });
+  res.json({
+    success: true,
+    totals: result.totals,
+    areas: result.areas,
+    fetchedAt: result.fetchedAt,
+    cached: !!result.cached
+  });
+});
+
+// GET /api/batch/orders/:batchOrderNo?refresh=1：批次 → 拣货单 / SKU 明细
+// 点击批次行时才请求上游，同样缓存 15 秒
+app.get('/api/batch/orders/:batchOrderNo', requireLabourAccess, async (req, res) => {
+  const result = await batch.queryBatchRelation(req.params.batchOrderNo, { refresh: req.query.refresh === '1' });
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询批次明细失败', reason: result.reason || '' });
+  res.json({ success: true, data: result.data, fetchedAt: result.fetchedAt, cached: !!result.cached });
+});
+
+// GET /api/batch/poll/status：后端定时拉取状态（cookie 失效降频 / 关闭）
+app.get('/api/batch/poll/status', requireAdmin, (req, res) => {
+  res.json(Object.assign({ success: true }, batch.pollStatus()));
+});
+
+// POST /api/batch/poll/resume：手动恢复批次单获取（cookie 失效超过 1 天被关闭后使用）
+app.post('/api/batch/poll/resume', requireAdmin, (req, res) => {
+  const result = batch.resumeBatchPolling();
+  if (!result.ok) return res.json({ success: false, message: result.message });
+  res.json(Object.assign({ success: true }, batch.pollStatus()));
+});
+
+// GET /api/batch/history：历史批次（定时拉取时归档「刚消失」的批次）
+// 不带 page → 返回全部（兼容旧前端）；带 page/pageSize/picker/packer/orderNo/tunnel → 服务端筛选 + 分页
+app.get('/api/batch/history', requireLabourAccess, (req, res) => {
+  try {
+    const result = batch.queryHistory({
+      page: req.query.page,
+      pageSize: req.query.pageSize,
+      picker: req.query.picker,
+      packer: req.query.packer,
+      orderNo: req.query.orderNo,
+      tunnel: req.query.tunnel
+    });
+    res.json({
+      success: true,
+      items: result.items,
+      total: result.total != null ? result.total : result.items.length,
+      page: result.page,
+      pageSize: result.pageSize,
+      pages: result.pages
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取历史批次失败：' + err.message });
+  }
+});
+
 // ====== 劳动能力分组（姓名组 / 能力组 / 快速切换规则） ======
 // 功能开关：关闭后禁止调用劳动能力相关接口
 app.use('/api/labour', (req, res, next) => {
@@ -4143,6 +4233,11 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  POST   /api/labour/capacity/:laborId - 保存劳动能力（需本机授权，{capacities[]}）`);
   console.log(`  POST   /api/labour/capacity-batch - 批量保存劳动能力（需本机授权，{items:[{laborId,capacities}]}，最多 30 人）`);
   console.log(`  GET    /api/labour/logs         - 劳动能力修改记录（鉴权，?page=&pageSize=&keyword=&laborId=）`);
+  console.log(`  GET    /api/batch/orders        - 批次单状态监控（需本机授权，?refresh=1，服务端缓存 15 秒）`);
+  console.log(`  GET    /api/batch/pick-status   - 拣货状态监控统计（需本机授权，?refresh=1，缓存 10 秒）`);
+  console.log(`  GET    /api/batch/orders/:batchOrderNo - 批次拣货单 / SKU 明细（需本机授权，?refresh=1）`);
+  console.log(`  GET    /api/batch/poll/status   - 批次定时拉取状态（鉴权）`);
+  console.log(`  POST   /api/batch/poll/resume   - 手动恢复批次单获取（鉴权）`);
   console.log(`  GET    /api/products/ums-records  - UMS 补录记录（鉴权，?page=&pageSize=&keyword=）`);
   console.log(`  POST   /api/products              - 新增单条（鉴权）`);
   console.log(`  PUT    /api/products/:barcode     - 更新单条（鉴权）`);
@@ -4194,6 +4289,9 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  UMS_FLOW_URL         - 流水查询接口（默认 rest-hm.hemaos.com/bundle/http.json）`);
   console.log(`  UMS_FLOW_ORIGIN      - 流水接口的 Origin/Referer（默认 portalpro.hemaos.com）`);
   console.log(`  UMS_FLOW_WAREHOUSE_ID / UMS_FLOW_WAREHOUSE_NAME / UMS_FLOW_USER_ID / UMS_FLOW_MERCHANT_CODE - 流水查询固定门店参数`);
+  console.log(`  BATCH_POLL_INTERVAL_MS - 批次单后端定时拉取间隔毫秒（默认 30000，最小 10000）`);
+  console.log(`  BATCH_POLL_DISABLED  - 设为 1 关闭批次单后端定时拉取（历史批次将不再归档）`);
+  console.log(`  PICKING_EFFICIENCY_API - 拣货效率系统 API 前缀（如 https://api.yjmc.xyz/hpe/api），批次定时拉取跟随其执行时段；未配置则全天运行`);
   console.log('');
   console.log('【生成 scrypt 哈希的示例】');
   console.log('  node -e "const c=require(\'crypto\');const s=c.randomBytes(16);const h=c.scryptSync(process.argv[1],s,32);console.log(\'scrypt$\'+s.toString(\'hex\')+\'$\'+h.toString(\'hex\'))" 你的口令');
