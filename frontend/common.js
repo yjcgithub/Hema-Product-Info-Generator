@@ -4,12 +4,14 @@
  * 包含：API配置、Toast提示、版本控制、统计上报、关键词高亮等通用功能
  */
 
-// API 基础路径 - 优先使用 window.__API_BASE__（在 HTML 中配置）
+// API 基础路径 - 来源优先级：
+//   1) URL 参数 ?api=xxx（临时指定后端，便于调试 / 切环境）
+//   2) window.__API_BASE__（各页面内联脚本按访问来源计算好的值）
+//   3) 同源 /api 兜底（后端直接托管前端时的 IP / 局域网 / 反代访问）
 var API_BASE = (function() {
-    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-        return '/api';
-    }
-    if (window.__API_BASE__) return window.__API_BASE__.replace(/\/$/, '');
+    var q = (location.search.match(/[?&]api=([^&]*)/) || [])[1];
+    if (q) return decodeURIComponent(q).replace(/\/+$/, '');
+    if (window.__API_BASE__) return String(window.__API_BASE__).replace(/\/+$/, '');
     return '/api';
 })();
 
@@ -119,21 +121,101 @@ function requestAdminLogout(token) {
 
 // ====== 版本控制 ======
 
+// UTF-8 编码（等价 TextEncoder，兼容没有 TextEncoder 的环境）
+function utf8Bytes(str) {
+    var s = String(str == null ? '' : str);
+    var out = [];
+    for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c < 0x80) {
+            out.push(c);
+        } else if (c < 0x800) {
+            out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+            var c2 = s.charCodeAt(i + 1);
+            if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+                var cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+                out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+                i++;
+            } else {
+                out.push(0xef, 0xbf, 0xbd);
+            }
+        } else {
+            out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        }
+    }
+    return new Uint8Array(out);
+}
+
+// 纯 JS SHA-256（HTTP 明文页面没有 crypto.subtle，必须自己算）
+var SHA256_K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+
+function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+
+// 返回大端十六进制串（与 crypto.subtle 的 SHA-256 结果一致）
+function sha256Hex(bytes) {
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var len = bytes.length;
+    var blocks = Math.ceil((len + 9) / 64);
+    var buf = new Uint8Array(blocks * 64);
+    buf.set(bytes, 0);
+    buf[len] = 0x80;
+    var dv = new DataView(buf.buffer);
+    dv.setUint32(blocks * 64 - 8, Math.floor(len / 536870912));  // 高位（本场景恒为 0）
+    dv.setUint32(blocks * 64 - 4, (len * 8) >>> 0);
+    var w = new Uint32Array(64);
+    for (var i = 0; i < blocks; i++) {
+        var off = i * 64, j;
+        for (j = 0; j < 16; j++) w[j] = dv.getUint32(off + j * 4);
+        for (j = 16; j < 64; j++) {
+            var x = w[j - 15], y = w[j - 2];
+            var s0 = rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3);
+            var s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10);
+            w[j] = (w[j - 16] + s0 + w[j - 7] + s1) >>> 0;
+        }
+        var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+        for (j = 0; j < 64; j++) {
+            var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            var ch = (e & f) ^ (~e & g);
+            var t1 = (h + S1 + ch + SHA256_K[j] + w[j]) >>> 0;
+            var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            var maj = (a & b) ^ (a & c) ^ (b & c);
+            var t2 = (S0 + maj) >>> 0;
+            h = g; g = f; f = e; e = (d + t1) >>> 0;
+            d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+        H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    var hex = '';
+    for (var k = 0; k < 8; k++) hex += ('00000000' + H[k].toString(16)).slice(-8);
+    return hex;
+}
+
 // 计算当前页面 HTML 内容的哈希值（前端自行 fetch，避免服务器跨域获取不准）
+// HTTP 明文页面没有 crypto.subtle（非安全上下文），自动退回纯 JS SHA-256
 function computeSelfHtmlHash() {
     var page = getCurrentPageName();
     return fetch(page + '?t=' + Date.now(), { cache: 'no-cache' })
         .then(function(r) { return r.text(); })
         .then(function(html) {
-            if (window.crypto && window.crypto.subtle) {
+            if (window.crypto && window.crypto.subtle && window.TextEncoder) {
                 var encoder = new TextEncoder();
                 return window.crypto.subtle.digest('SHA-256', encoder.encode(html))
                     .then(function(buf) {
                         var arr = Array.from(new Uint8Array(buf));
                         return arr.map(function(b) { return b.toString(16).padStart(2, '0'); }).join('').substring(0, 12);
-                    });
+                    })
+                    .catch(function() { return sha256Hex(utf8Bytes(html)).substring(0, 12); });
             }
-            return null;
+            return sha256Hex(utf8Bytes(html)).substring(0, 12);
         })
         .catch(function() { return null; });
 }
@@ -158,7 +240,7 @@ function showVersionInfo(data) {
     }
     // 先显示 JS 版本
     versionEl.textContent = (jsHash ? ('JS: ' + jsHash) : ('版本: ' + data.version)) + dataText;
-    // 异步计算并补充页面 HTML 版本
+    // 异步计算并补充页面 HTML 版本（HTTP 明文页面也能算，见 computeSelfHtmlHash）
     computeSelfHtmlHash().then(function(htmlHash) {
         if (!htmlHash) return;
         var html = '页面: ' + htmlHash;
@@ -327,9 +409,36 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     });
 }
 
+// 「发现新版本」弹窗样式：内联注入。
+// 原因：只有 style.css 里带这组样式，而 batch.html / 其它只加载 common.js 的页面没有 style.css，
+// 弹窗会变成浏览器默认的裸样式（衬线字体 + 灰按钮）。集中在这里注入，任何页面都不会再裸奔。
+function injectUpdateModalCss() {
+    if (typeof document === 'undefined' || document.getElementById('__updateModalCss__')) return;
+    var style = document.createElement('style');
+    style.id = '__updateModalCss__';
+    style.textContent = [
+        '.update-modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:10000;animation:fadeIn .2s ease;}',
+        '.update-modal{background:#fff;border-radius:12px;padding:30px 25px 20px;width:90%;max-width:320px;max-height:86vh;overflow-y:auto;text-align:center;box-shadow:0 12px 32px rgba(17,24,39,.18);animation:slideUp .3s ease;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#333;line-height:1.5;}',
+        '.update-modal-icon{font-size:48px;line-height:1;margin-bottom:10px;}',
+        '.update-modal-title{font-size:18px;font-weight:700;color:#333;margin-bottom:10px;}',
+        '.update-modal-desc{font-size:14px;color:#666;line-height:1.6;margin-bottom:20px;}',
+        '.update-modal-btns{display:flex;gap:10px;}',
+        '.update-modal-btn{flex:1;padding:12px 0;border:none;border-radius:8px;font-size:14px;font-family:inherit;cursor:pointer;transition:background-color .2s;}',
+        '.update-btn-confirm{background:#1890ff;color:#fff;}',
+        '.update-btn-confirm:hover{background:#40a9ff;}',
+        '.update-btn-confirm:active{background:#096dd9;}',
+        '@keyframes fadeIn{from{opacity:0}to{opacity:1}}',
+        '@keyframes slideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}',
+        '@media (max-width:480px){.update-modal{padding:24px 18px 16px;border-radius:14px;}.update-modal-icon{font-size:40px;}.update-modal-title{font-size:17px;}.update-modal-desc{font-size:13px;margin-bottom:16px;}}',
+        '@media (prefers-reduced-motion:reduce){.update-modal-overlay,.update-modal{animation:none;}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(style);
+}
+
 // 显示更新弹窗
 function showUpdateModal(newVersion) {
     if (document.getElementById('__updateModal__')) return;
+    injectUpdateModalCss();
     var overlay = document.createElement('div');
     overlay.id = '__updateModal__';
     overlay.className = 'update-modal-overlay';

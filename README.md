@@ -13,7 +13,11 @@
 - **盒马 UMS 补录**：本地库查不到且输入为纯数字时，可在生成页一键从盒马 UMS 拉取商品并自动入库；条码框下拉与商品名称框下拉（支持名称文本检索）也提供入口，选中候选即补录入库。补录成功与失败记录在数据管理页「UMS 补录记录」中查看（该区块仅在普通商品数据集下显示）。
 - **导入黑名单**：条码 / 编码精确匹配、名称模糊匹配；命中项在**增量合并**时跳过（全量替换时忽略黑名单）。
 - **劳动能力管理**：按姓名 / 姓名组查询人员并勾选保存劳动能力，支持**等级能力**（如「边拣边播组包上限」）、常用能力置顶与其他能力折叠、能力组 / 快速切换规则（可配等级能力、可排序）、姓名组批量应用；修改明细写入 `labour_logs`，可在数据管理页查看。需本机授权（四位识别码）。
-- **批次单状态监控**：只读展示批次单（状态分组标签、批次/波次单号、任务组、合流情况、待拣货/拣货中分区、仓内/履约剩余时间进度条、取消时间/环节、批次作业时长），支持批次/波次号与作业时长筛选、30 秒自动刷新；点击批次号查看「批次单 → 拣货单 → SKU」明细流程。需本机授权。
+- **批次单状态监控**：只读展示批次单（状态分组标签、批次/波次单号、任务组、合流情况、待拣货/拣货中分区、仓内/履约剩余时间进度条、取消时间/环节、批次作业时长），支持批次/波次号与作业时长筛选、**拣货员 / 打包人 / 对应滑道筛选与一键清空**、30 秒自动刷新；点击批次号查看「批次单 → 拣货单 → SKU」明细流程（深色底弹窗）。需本机授权。
+- **历史批次**：后端归档「刚消失」的批次（每天 04:00 清空），支持批次 / 波次单号、拣货员、打包人、对应滑道筛选与后端分页。
+- **拣货状态统计条**：首页「版本」下方、批次监控页（`batch.html`）顶部与油猴脚本内三处同源展示「前场 / 后场 × 待组包 / 组包中 / 待拣货 / 待拣未下 / 待拣已下 / 拣货中」；待拣货数值分级告警（批次页与脚本：>10 橙、>18 红、≥20 闪烁；首页：>10 / >16 / >20 三档）；点击统计条可手动刷新（5 秒节流、无提示，刷新时显示气泡圈）。
+- **拣货超时告警**：状态为「拣货中」且批次下任一拣货单作业时长 > 8 分钟时，统计条右侧显示「需要注意 N」气泡，点击只看命中批次、再次点击恢复。
+- **浏览器脚本（油猴）**：`userscript/选中文本生成条码For Hema(拖拽跟随) CODE-128.js`（条码 + 拣货效率同步 + 批次单增强三合一，装它一个即可）与 `frontend/userscript/production-workbench-batch-enhance.user.js`（批次增强独立版）；支持 UMS 页面取数回传、工作台内嵌 iframe、Cookie 失效自动读取并推送后端（1 小时内最多自动重试一次）。
 - **公告系统**：多公告，支持顶部横幅与强提醒弹窗，可上传图片。
 - **统计与日志**：使用量看板，访问 / 操作 / 错误三类日志按天轮转并可检索。
 - **版本更新推送**：SSE 实时推送 + 45 秒轮询兜底，提示用户刷新加载新版本。
@@ -45,7 +49,9 @@ Hema-Product-Info-Generator/
 │   ├── api-debug.html/.js/.css              # API 调试
 │   ├── common.js / scanner.js               # 公共库 / 扫码
 │   ├── style.css / index.html
+│   ├── userscript/                          # 批次单增强独立油猴脚本
 │   └── libs/                                # JsBarcode / qrcode / xlsx / zxing
+├── userscript/               # 油猴脚本（条码 + 拣货效率同步 + 批次单增强 三合一）
 ├── backend/                  # Node 服务端
 │   ├── server.js             # 主服务（Express）
 │   ├── db.js / data.db       # SQLite 持久化层 / 数据库文件
@@ -87,6 +93,8 @@ http://localhost:3000/tm.html
 
 > 说明：`server.js` 除 API 与 `backend/` 静态兜底外，还会挂载上一级目录的 `frontend/`（本地开发/单机部署方便，同源调用 `/api` 无需跨域）。生产环境仍推荐由 Web 服务器（nginx / 1Panel 等）把前端域名指向 `frontend/` 目录，独立部署；此时若服务器上没有 `frontend/`，该挂载会自动失效。
 >
+> **API 地址自动推导**：各页面优先取 URL 参数 `?api=`，其次线上域名 `tm.yjmc.xyz` 走 `https://api.yjmc.xyz/api`，其余（IP / 局域网 / 反向代理）一律同源 `/api`。因此用 `http://<服务器IP>:3000/tm.html` 直接访问无需任何配置；跨域场景记得把访问来源加入 `ALLOWED_ORIGINS`。
+>
 > ⚠️ **本地调试注意**：版本号（缓存失效依据）由 `FRONTEND_URL` 抓取**远端**前端文件计算（见「部署要点」），因此直接修改本地 `frontend/` 下的 js/css **不会**改变版本号，页面自带的「发现新版本」提示也不会触发。调试时请在浏览器按 **Ctrl+Shift+R** 强制刷新，绕过前端资源的强缓存（`Cache-Control: immutable`）。
 
 ## 环境变量（`backend/.env`）
@@ -96,7 +104,7 @@ http://localhost:3000/tm.html
 | `PORT` | `3000` | 服务端口 |
 | `ADMIN_PASSWORD` | — | 管理口令（明文，建议改用哈希） |
 | `ADMIN_PASSWORD_HASH` | — | scrypt 口令哈希（优先于明文） |
-| `ALLOWED_ORIGINS` | 仅同源 | CORS 白名单，逗号分隔 |
+| `ALLOWED_ORIGINS` | 仅同源 | CORS 白名单，逗号分隔（IP / 局域网访问时需把来源一并加入，如 `http://8.137.63.172:40042`） |
 | `FRONTEND_URL` | — | 版本检测的远端前端地址 |
 | `LOGIN_MAX_FAILS` | `5` | 登录失败上限 |
 | `LOGIN_LOCK_SECONDS` | `300` | 触发限流后锁定时长（秒） |
@@ -132,8 +140,8 @@ http://localhost:3000/tm.html
 | `UMS_BATCH_BASE` | `https://production-board.hemaos.com/production/workbench` | 批次单状态监控接口基址 |
 | `UMS_BATCH_ORIGIN` / `UMS_BATCH_REFERER` | `https://portalpro.hemaos.com` / 其 `pages/productionSupervisorWorkbench.html` | 批次单接口的 Origin / Referer |
 | `UMS_BATCH_MERCHANT_CODE` / `UMS_BATCH_SHOP_CODE` | `HM` / `20005` | 批次单查询的商户号 / 门店号 |
-| `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录 |
-| `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀 |
+| `ANNOUNCE_IMG_DIR` | 1Panel 站点 uploads | 公告图片落盘目录；**支持相对路径**（相对 `backend/` 解析，便于与后端同源对外） |
+| `ANNOUNCE_IMG_PUBLIC_URL` | `https://zh.yjmc.xyz/uploads` | 公告图片对外 URL 前缀；配成 `/uploads`（配合相对 `ANNOUNCE_IMG_DIR`）时图片走同源，域名 / IP 两种访问都能打开 |
 
 生成 scrypt 哈希示例：
 
@@ -188,6 +196,9 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 | GET | `/api/labour/logs` | 劳动能力修改记录（鉴权，`?page=&pageSize=&keyword=`；含能力增删与等级变更明细） |
 | GET | `/api/batch/orders` | 批次单状态监控（需本机授权，`?refresh=1` 跳过缓存；只读，服务端缓存 15 秒） |
 | GET | `/api/batch/orders/:batchOrderNo` | 批次拣货单 / SKU 明细（需本机授权，`?refresh=1`；只读，服务端缓存 15 秒） |
+| GET | `/api/batch/pick-status` | 拣货状态监控统计（需本机授权，`?refresh=1` 跳过缓存；口径与工作台「拣货状态监控」一致，服务端缓存 10 秒） |
+| GET | `/api/batch/history` | 历史批次列表（需本机授权，`?page=&pageSize=&picker=&packer=&orderNo=&tunnel=`；后端归档、每天 04:00 清空） |
+| GET/POST | `/api/batch/poll/status`、`/api/batch/poll/resume` | 批次获取轮询状态 / 手动恢复（鉴权；Cookie 失效超过 1 天时自动关闭获取） |
 
 完整接口清单可在运行后查看服务启动日志，或打开 `frontend/api-debug.html` 调试。
 
@@ -208,3 +219,5 @@ node -e "const c=require('crypto');const s=c.randomBytes(16);const h=c.scryptSyn
 - 前端：`https://tm.yjmc.xyz` → 指向 `frontend/` 目录
 - 后端：`https://api.yjmc.xyz/api` → `cd backend && node server.js`
 - 版本检测通过 `FRONTEND_URL` 抓取远端前端文件计算哈希（未配置或抓取失败时回退本地 `frontend/` 文件），变更后经 SSE 推送给在线用户；本地开发改前端时版本号不变，需手动强刷（见「快速开始」）
+- 同源形态同样可用：后端直接托管 `frontend/`，用 `http://<服务器IP>:<PORT>/tm.html` 访问即可（前端自动推导为同源 `/api`，记得把来源加入 `ALLOWED_ORIGINS`）
+- 页面 HTML 版本哈希在 HTTP 明文（非安全上下文，无 `crypto.subtle`）下由内置的纯 JS SHA-256 计算，IP 访问也能正常显示页面版本；「发现新版本」弹窗样式由 `common.js` 内联注入，不依赖 `style.css`

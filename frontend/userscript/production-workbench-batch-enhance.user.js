@@ -20,22 +20,418 @@
     'use strict';
 
     // ====== 配置 ======
-    const DEFAULT_API_BASE = 'https://api.yjmc.xyz/api';
+    // 后端入口：IP 直连（默认）与域名，可在设置面板「接口地址」一键切换；
+    // 也可用「设置后端地址」菜单命令填任意 /api 地址。
+    const API_PRESETS = [
+        { id: 'ip', label: 'IP', base: 'http://8.137.63.172:40042/api' },
+        { id: 'domain', label: '域名', base: 'https://api.yjmc.xyz/api' }
+    ];
+    const LEGACY_API_BASE = 'https://api.yjmc.xyz/api'; // 旧版默认值，仅用于一次性迁移到 IP
+    const DEFAULT_API_BASE = API_PRESETS[0].base;      // 默认：IP
+
+    function normBase(v) {
+        return String(v == null ? '' : v).trim().replace(/\/+$/, '');
+    }
+    function presetIdOf(base) {
+        const b = normBase(base);
+        for (let i = 0; i < API_PRESETS.length; i++) {
+            if (normBase(API_PRESETS[i].base) === b) return API_PRESETS[i].id;
+        }
+        return '';
+    }
+    // 默认入口改为 IP：只有「没存过」或「存的还是旧默认域名」时才迁移一次，
+    // 之后用户手动选过的地址不会被覆盖。
+    (function migrateApiBaseToIp() {
+        const DONE_KEY = 'hep_api_base_ip_default';
+        if (GM_getValue(DONE_KEY, false) === true) return;
+        const saved = normBase(GM_getValue('hep_api_base', ''));
+        if (!saved || saved === normBase(LEGACY_API_BASE)) GM_setValue('hep_api_base', DEFAULT_API_BASE);
+        GM_setValue(DONE_KEY, true);
+    })();
     const HISTORY_PAGE_SIZE = 100; // 历史批次每页条数（后端只归档刚消失的批次，前端分页）
     const HISTORY_TAB_COLOR = 'rgb(123,131,148)'; // 历史批次标签文字色（与原生分页一致）
     const HISTORY_TAB_ACTIVE_COLOR = 'rgb(78,126,245)'; // 选中「历史批次」时的文字色
-    // 统计：前场/后场 × 待组包/组包中/待拣货/待拣未下/待拣已下/拣货中
-    // optional 项（待拣未下 / 待拣已下）只在对应场次有数据时显示
+    // 统计：前场/后场 × 待组包/组包中/待拣货/待拣未下/拣货中
+    // optional 项（待拣未下）只在对应场次有数据时显示
     const STAT_STATUSES = [
         { code: 'waitingGrouped', label: '待组包' },
         { code: 'grouping', label: '组包中' },
         { code: 'toPick', label: '待拣货' },
         { code: 'toPickUnPush', label: '待拣未下', optional: true },
-        { code: 'toPickPushed', label: '待拣已下', optional: true },
         { code: 'picking', label: '拣货中' }
     ];
     const HISTORY_REFRESH_MS = 60000;
     const STATUS_POLL_MS = 5000;
+    // 拣货超时告警：批次下任一拣货单的拣货时长超过阈值即命中（时长只在批次明细接口里）
+    // 阈值可在设置面板「告警阈值」里选（5 / 8 / 10 / 15 分钟），默认 8 分钟
+    const ALERT_MIN_PRESETS = [5, 8, 10, 15];
+    const ALERT_MIN_DEFAULT = 8;
+    const DETAIL_MAX_CONCURRENT = 3;   // 明细预热并发上限，避免打爆 /batch/orders
+    const DETAIL_TTL_MS = 30000;       // 明细缓存有效期
+
+    // 当前阈值（秒）
+    function alertSec() {
+        const m = Number(state.options && state.options.alertMin) || ALERT_MIN_DEFAULT;
+        return Math.max(1, m) * 60;
+    }
+
+    // 设置面板里的功能开关（数组顺序即展示顺序；key 同时作为 setOptions 的补丁字段名）
+    const OPTION_ROWS = [
+        { key: 'history', id: 'hep-opt-history', gm: 'hep_history_enabled', label: '历史批次' },
+        { key: 'live', id: 'hep-opt-live', gm: 'hep_live_tick', label: '秒级走时',
+          tip: '剩余时间每秒倒计时、作业 / 打包时长每秒正计时；只改数字，不动进度条' },
+        { key: 'stats', id: 'hep-opt-stats', gm: 'hep_stats_enabled', label: '拣货统计条',
+          tip: '在状态分页右侧显示各拣货分区的待拣 / 拣货中单数，点击气泡可手动刷新' },
+        { key: 'filters', id: 'hep-opt-filters', gm: 'hep_filters_enabled', label: '人员/滑道筛选',
+          tip: '在原生筛选区追加拣货员 / 打包人 / 批次单号 / 对应滑道的本地筛选框' },
+        { key: 'detail', id: 'hep-opt-detail', gm: 'hep_detail_enabled', label: '批次明细弹窗',
+          tip: '点击历史批次的任意一行，弹出「批次单 → 拣货单 → SKU」明细' },
+        { key: 'theme', id: 'hep-opt-theme', gm: 'hep_theme_enabled', label: '深色主题跟随',
+          tip: '跟随工作台深色 / 浅色主题调整本插件配色；关闭后固定浅色' },
+        { key: 'alert', id: 'hep-opt-alert', gm: 'hep_alert_enabled', label: '超时告警',
+          tip: '拣货中批次内任一拣货单时长 > 8 分钟时，在统计条右侧显示红色「需要注意」气泡；点击只看超时批次，再点取消' }
+    ];
+    function optionHtml() {
+        return OPTION_ROWS.map(function (o) {
+            return '<label class="hep-set-opt"' + (o.tip ? ' title="' + o.tip + '"' : '') + '>' +
+                '<span class="hep-set-label">' + o.label + '</span>' +
+                '<span class="hep-switch"><input type="checkbox" id="' + o.id + '"><i></i></span>' +
+                '</label>';
+        }).join('');
+    }
+    function readOption(key) {
+        for (let i = 0; i < OPTION_ROWS.length; i++) {
+            if (OPTION_ROWS[i].key === key) return GM_getValue(OPTION_ROWS[i].gm, true) !== false;
+        }
+        return true;
+    }
+
+
+
+    // ==================== 设置面板（批次单增强） ====================
+    // 设置项定义在文件顶部：OPTION_ROWS（6 个开关）+ API_PRESETS（IP / 域名）。
+    // 这里集中「卡片构建 → 状态渲染 → 挂载到宿主面板 → 右下角浮动入口」全链路，
+    // 以及「设置后端地址 / 重新申请本机授权」两个菜单入口，改设置只动这一段。
+    // ====== 设置面板（并入底座脚本的「条形码设置」） ======
+    let hepSettings = null;
+
+    function buildSettings() {
+        const box = document.createElement('div');
+        box.id = 'hep-settings';
+        box.className = 'hep-set';
+        box.innerHTML =
+            '<div class="hep-set-head">' +
+            '<span class="hep-set-title">批次单增强</span>' +
+            '<span class="hep-set-badge" id="hep-auth-text">—</span>' +
+            '</div>' +
+            '<div class="hep-set-opts">' +
+            optionHtml() +
+            '<span class="hep-set-opt" title="拣货时长超过该阈值的拣货单计入「需要注意」气泡">' +
+            '<span class="hep-set-label">告警阈值</span>' +
+            '<span class="hep-seg" id="hep-opt-alertmin">' +
+            ALERT_MIN_PRESETS.map(function (m) {
+                return '<button type="button" data-hep-min="' + m + '">' + m + '</button>';
+            }).join('') +
+            '</span>' +
+            '</span>' +
+            '<span class="hep-set-opt" title="后端接口地址：IP 直连（默认）或域名，点一下即时切换">' +
+            '<span class="hep-set-label">接口地址</span>' +
+            '<span class="hep-seg" id="hep-opt-api">' +
+            '<button type="button" data-hep-base="ip">IP</button>' +
+            '<button type="button" data-hep-base="domain">域名</button>' +
+            '</span>' +
+            '</span>' +
+            '</div>' +
+            '<div class="hep-set-note" id="hep-api-current"></div>' +
+            '<div class="hep-set-info">' +
+            '<span class="hep-set-k">识别码</span>' +
+            '<span class="hep-set-code" id="hep-device-code">—</span>' +
+            '</div>' +
+            '<div class="hep-set-actions">' +
+            '<button type="button" id="hep-device-reset" class="hep-set-reset">重新申请授权</button>' +
+            '</div>' +
+            '<div id="hep-set-note" class="hep-set-note"></div>' +
+            '<div class="hep-set-note hep-set-foot">历史批次每天 04:00 由后端清空</div>';
+
+        box.querySelector('#hep-device-reset').addEventListener('click', function () {
+            const api = findActiveApi();
+            if (api && api.status().started) {
+                api.reset();
+            } else {
+                GM_setValue('hep_device_id', '');
+                state.deviceId = '';
+                state.code = '';
+                state.authorized = false;
+            }
+            paintSettings();
+        });
+
+        // 功能开关：按 OPTION_ROWS 统一绑定（历史批次 / 秒级走时 / 拣货统计条 / 人员滑道筛选 / 批次明细 / 深色主题）
+        const optBoxes = {};
+        OPTION_ROWS.forEach(function (o) { optBoxes[o.key] = box.querySelector('#' + o.id); });
+        function applyOptions() {
+            const patch = {};
+            OPTION_ROWS.forEach(function (o) {
+                patch[o.key] = !!(optBoxes[o.key] && optBoxes[o.key].checked);
+            });
+            const api = findActiveApi();
+            // 只要存在批次模块就交给它保存（不限「已启动」，否则开关只改了界面、没落盘）
+            if (api && api.setOptions) {
+                api.setOptions(patch);
+            } else {
+                OPTION_ROWS.forEach(function (o) {
+                    state.options[o.key] = patch[o.key];
+                    GM_setValue(o.gm, patch[o.key]);
+                    if (o.key === 'history') {
+                        if (patch.history) {
+                            state.historyAutoOff = false;
+                            GM_setValue('hep_history_auto_off', false);
+                        } else if (state.historyMode) {
+                            setHistoryMode(false);
+                        }
+                    }
+                    if (o.key === 'live' && !patch.live) restoreNativeCells(cardRoot());
+                });
+            }
+            paintSettings();
+        }
+        OPTION_ROWS.forEach(function (o) {
+            if (optBoxes[o.key]) optBoxes[o.key].addEventListener('change', applyOptions);
+        });
+
+        // 接口地址：IP（默认）/ 域名 一键切换；立刻落盘并让批次模块重新申请识别码
+        const segBox = box.querySelector('#hep-opt-api');
+        if (segBox) {
+            Array.prototype.slice.call(segBox.querySelectorAll('button')).forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    if (e && e.preventDefault) e.preventDefault();
+                    const id = btn.getAttribute('data-hep-base');
+                    const preset = API_PRESETS.filter(function (p) { return p.id === id; })[0];
+                    if (!preset) return;
+                    const api = findActiveApi();
+                    if (api && api.setBase) {
+                        api.setBase(preset.base);
+                    } else {
+                        state.apiBase = normBase(preset.base);
+                        GM_setValue('hep_api_base', state.apiBase);
+                    }
+                    paintSettings();
+                });
+            });
+        }
+        // 告警阈值：5 / 8 / 10 / 15 分钟，点一下即时生效（明细缓存不变，只重算命中）
+        const minBox = box.querySelector('#hep-opt-alertmin');
+        if (minBox) {
+            Array.prototype.slice.call(minBox.querySelectorAll('button')).forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    if (e && e.preventDefault) e.preventDefault();
+                    const m = Number(btn.getAttribute('data-hep-min')) || ALERT_MIN_DEFAULT;
+                    const api = findActiveApi();
+                    if (api && api.setAlertMin) {
+                        api.setAlertMin(m);
+                    } else {
+                        state.options.alertMin = m;
+                        GM_setValue('hep_alert_min', m);
+                        const r = cardRoot();
+                        if (r) renderStatBar(r);
+                    }
+                    paintSettings();
+                });
+            });
+        }
+        return box;
+    }
+
+    function paintSettings() {
+        if (!hepSettings || !hepSettings.parentNode) return;
+        // 顶层壳页面与工作台 iframe 会各跑一份脚本：只允许「挂载设置卡的实例」刷新，
+        // 否则两个实例会交替写入提示语，出现「修改将在打开后生效」与清空说明来回闪烁。
+        // 原挂载者失联（如 iframe 刷新）超过 8 秒后由仍在运行的实例接管。
+        const owner = hepSettings.getAttribute('data-hep-owner');
+        if (owner && owner !== INSTANCE_ID) {
+            const ownerAt = Number(hepSettings.getAttribute('data-hep-owner-at')) || 0;
+            if (Date.now() - ownerAt < 8000) return;
+        }
+        hepSettings.setAttribute('data-hep-owner', INSTANCE_ID);
+        hepSettings.setAttribute('data-hep-owner-at', String(Date.now()));
+        const api = findActiveApi();
+        const st = api ? api.status() : { started: false, code: state.code, authorized: state.authorized, apiBase: state.apiBase };
+        const auth = hepSettings.querySelector('#hep-auth-text');
+        if (auth) {
+            auth.textContent = st.authorized ? '已授权' : '未授权';
+            auth.style.color = st.authorized ? '#047857' : '#b45309';
+            auth.style.background = st.authorized ? '#ecfdf5' : '#fffbeb';
+        }
+        const codeEl = hepSettings.querySelector('#hep-device-code');
+        if (codeEl) codeEl.textContent = st.code || '—';
+        const note = hepSettings.querySelector('#hep-set-note');
+        if (note) {
+            const histOff = st.historyAutoOff !== undefined
+                ? st.historyAutoOff
+                : (GM_getValue('hep_history_auto_off', false) === true);
+            const statOff = st.statsAutoOff !== undefined
+                ? st.statsAutoOff
+                : (GM_getValue('hep_stats_auto_off', false) === true);
+            const names = [];
+            if (histOff) names.push('历史批次');
+            if (statOff) names.push('拣货统计条');
+            if (names.length) {
+                note.textContent = '登录态失效，' + names.join(' / ') + ' 已自动关闭，需手动勾选恢复';
+            } else {
+                note.textContent = st.started ? '' : '未打开批次单页面时，修改将在打开后生效';
+            }
+        }
+        // 开关状态以 GM 存储为准：跨框架共享，避免其他框架的旧状态把勾选状态刷回去
+        OPTION_ROWS.forEach(function (o) {
+            const el = hepSettings.querySelector('#' + o.id);
+            if (el) el.checked = GM_getValue(o.gm, true) !== false;
+        });
+        // 接口地址：高亮当前生效项，并在下方显示完整地址（跨框架时以 GM 存储为准）
+        const curBase = normBase(st.apiBase || GM_getValue('hep_api_base', DEFAULT_API_BASE) || state.apiBase);
+        const segBox = hepSettings.querySelector('#hep-opt-api');
+        if (segBox) {
+            const cur = presetIdOf(curBase);
+            Array.prototype.slice.call(segBox.querySelectorAll('button')).forEach(function (btn) {
+                btn.classList.toggle('active', btn.getAttribute('data-hep-base') === cur);
+            });
+        }
+        const curEl = hepSettings.querySelector('#hep-api-current');
+        if (curEl) curEl.textContent = '接口：' + (curBase || '—');
+        // 告警阈值：高亮当前档位
+        const curMin = Number(st.alertMin) || Number(GM_getValue('hep_alert_min', ALERT_MIN_DEFAULT)) || ALERT_MIN_DEFAULT;
+        const minBox = hepSettings.querySelector('#hep-opt-alertmin');
+        if (minBox) {
+            Array.prototype.slice.call(minBox.querySelectorAll('button')).forEach(function (btn) {
+                btn.classList.toggle('active', Number(btn.getAttribute('data-hep-min')) === curMin);
+            });
+        }
+    }
+
+    // 同源文档集合（顶层壳页面 + 各层 iframe），用于把设置卡并入宿主的「条码设置」面板
+    function sameOriginDocs() {
+        const docs = [];
+        function add(win, depth) {
+            if (!win || depth > 3) return;
+            let doc = null;
+            try { doc = win.document; } catch (e) { return; }
+            if (!doc || docs.indexOf(doc) >= 0) return;
+            docs.push(doc);
+            let frames = null;
+            try { frames = win.frames; } catch (e) { return; }
+            for (let i = 0; frames && i < frames.length; i++) add(frames[i], depth + 1);
+        }
+        let topWin = window;
+        try { topWin = window.top || window; } catch (e) { topWin = window; }
+        add(topWin, 0);
+        if (docs.indexOf(document) < 0) docs.push(document);
+        return docs;
+    }
+
+    function findHostPanel() {
+        const docs = sameOriginDocs();
+        for (let i = 0; i < docs.length; i++) {
+            try {
+                const panel = docs[i].getElementById('tm-config-panel');
+                const saveBtn = docs[i].getElementById('saveConfigBtn');
+                if (panel && saveBtn) return { doc: docs[i], panel: panel, saveBtn: saveBtn };
+            } catch (e) { /* 跨域忽略 */ }
+        }
+        return null;
+    }
+
+    function mountSettings() {
+        const host = findHostPanel();
+        if (!host) return false;
+        const row = host.saveBtn.parentNode;
+        const body = row && row.parentNode;
+        if (!body) return false;
+        if (hepSettings && hepSettings.parentNode === body) return true;
+        // 另有实例已挂过设置卡：直接复用，避免出现两张「批次增强」
+        const existed = body.querySelector('.hep-set');
+        if (existed) {
+            hepSettings = existed;
+            paintSettings();
+            return true;
+        }
+        if (!hepSettings) hepSettings = buildSettings();
+        injectCss(host.doc); // 跨文档挂载时宿主文档也需要一份样式
+        body.insertBefore(hepSettings, row);
+        hepSettings.setAttribute('data-hep-owner', INSTANCE_ID); // 挂载者负责刷新设置卡
+        hepSettings.setAttribute('data-hep-owner-at', String(Date.now()));
+        // 多个框架的实例可能同时挂载：只保留一张设置卡
+        const cards = body.querySelectorAll('.hep-set');
+        if (cards.length > 1) {
+            for (let i = 1; i < cards.length; i++) {
+                if (cards[i] !== hepSettings && cards[i].parentNode) {
+                    cards[i].parentNode.removeChild(cards[i]);
+                }
+            }
+            if (hepSettings !== cards[0] && cards[0].parentNode) {
+                if (hepSettings.parentNode) hepSettings.parentNode.removeChild(hepSettings);
+                hepSettings = cards[0];
+            }
+        }
+        // 已并入宿主面板：移除浮动设置入口与浮层
+        const floatBox = document.getElementById('hep-settings-float');
+        if (floatBox && floatBox.parentNode) floatBox.parentNode.removeChild(floatBox);
+        const floatBtn = document.getElementById('hep-settings-btn');
+        if (floatBtn && floatBtn.parentNode) floatBtn.parentNode.removeChild(floatBtn);
+        paintSettings();
+        return true;
+    }
+
+    // 本页（及同源框架）没有宿主设置面板时，右下角提供「批次设置」浮动入口
+    function toggleFloatingSettings() {
+        let box = document.getElementById('hep-settings-float');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'hep-settings-float';
+            box.className = 'hep-set-float';
+            if (!hepSettings) hepSettings = buildSettings();
+            box.appendChild(hepSettings);
+            document.body.appendChild(box);
+            paintSettings();
+        }
+        box.style.display = box.style.display === 'block' ? 'none' : 'block';
+    }
+
+    function ensureSettingsButton() {
+        if (!state.started) return;
+        const existing = document.getElementById('hep-settings-btn');
+        const floatBox = document.getElementById('hep-settings-float');
+        if (findHostPanel()) {
+            // 宿主「条码设置」面板存在（可能在其他同源框架里）：设置卡并入面板，不再显示第二个按钮
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+            if (floatBox && floatBox.parentNode) floatBox.parentNode.removeChild(floatBox);
+            return;
+        }
+        if (existing) return;
+        const btn = document.createElement('button');
+        btn.id = 'hep-settings-btn';
+        btn.type = 'button';
+        btn.className = 'hep-set-btn';
+        btn.textContent = '批次设置';
+        btn.addEventListener('click', toggleFloatingSettings);
+        document.body.appendChild(btn);
+    }
+
+    GM_registerMenuCommand('设置后端地址', function () {
+        const v = prompt('批次增强后端地址（/api 前缀，也可在设置面板中修改）', state.apiBase);
+        if (v && v.trim()) {
+            const next = v.trim().replace(/\/+$/, '');
+            const api = findActiveApi();
+            if (api) api.setBase(next);
+            else {
+                state.apiBase = next;
+                GM_setValue('hep_api_base', next);
+            }
+            alert('已保存：' + next + '（刷新页面生效）');
+        }
+    });
+
+    GM_registerMenuCommand('重新申请本机授权', function () {
+        resetDevice(false);
+    });
 
     // 状态文案与圆点颜色（与上游 / 本系统 light 主题一致）
     const STATUS_TEXT = {
@@ -86,18 +482,30 @@
         loadingPickStats: false,
         started: false,
         dark: false,
-        options: {
-            history: GM_getValue('hep_history_enabled', true) !== false,
-            // 秒级走时：剩余时间每秒倒计时、作业/打包时长每秒正计时；关掉则只跟随 30 秒一次的数据刷新
-            live: GM_getValue('hep_live_tick', true) !== false
-        },
+        options: (function () {
+            const o = {};
+            OPTION_ROWS.forEach(function (r) { o[r.key] = readOption(r.key); });
+            // 超时告警阈值（分钟）：设置面板「告警阈值」可选 5 / 8 / 10 / 15
+            o.alertMin = Number(GM_getValue('hep_alert_min', ALERT_MIN_DEFAULT)) || ALERT_MIN_DEFAULT;
+            return o;
+        })(),
         // 登录态失效后自动关闭历史批次：需用户手动开启才会恢复
         historyAutoOff: GM_getValue('hep_history_auto_off', false) === true,
+        // 登录态失效后自动关闭拣货统计条：需用户手动开启才会恢复
+        statsAutoOff: GM_getValue('hep_stats_auto_off', false) === true,
         detailNo: '',
         detailStatus: '',
         details: {},
+        pickOverQueue: [],     // 待预热明细的批次号（拣货中批次）
+        pickOverActive: {},    // 正在拉取明细的批次号，避免重复请求
+        pickOverFilter: false, // 「需要注意」筛选开关：开启后列表只保留超时批次
+        pickOverPrevTab: '',   // 点开筛选前所在的分页（关闭时切回去；'history' 表示历史批次视图）
         pollTimer: null,
         syncTimer: null,
+        gapsKey: '',       // 间距校正的收敛签名（视口/控件数/主题），未变则跳过布局读取
+        btnStyleKey: '',   // 「清空筛选」按钮模板样式签名，未变则不重算
+        inputStyleKey: '', // 筛选输入框样式预判键（视口/主题/控件数）
+        barAlignKey: '',   // 统计条垂直对齐签名（内容/视口/主题/分页）
         lastError: ''
     };
 
@@ -360,17 +768,34 @@
         });
     }
 
-    function disableHistoryByAuth(msg) {
-        if (state.historyAutoOff && !state.options.history) return;
-        state.historyAutoOff = true;
-        GM_setValue('hep_history_auto_off', true);
-        state.options.history = false;
-        GM_setValue('hep_history_enabled', false);
-        if (state.historyMode) setHistoryMode(false);
-        state.lastError = msg || '登录态失效';
-        console.warn('[批次增强] 登录态失效，已自动关闭历史批次（需手动开启）：' + state.lastError);
+    function disableByAuth(msg) {
+        const err = msg || '登录态失效';
+        const off = [];
+        if (state.options.history) {
+            state.historyAutoOff = true;
+            GM_setValue('hep_history_auto_off', true);
+            state.options.history = false;
+            GM_setValue('hep_history_enabled', false);
+            if (state.historyMode) setHistoryMode(false);
+            off.push('历史批次');
+        }
+        // 统计条同样依赖登录态（/batch/pick-status 也会失效）：一起关掉，避免它一直空转报错
+        if (state.options.stats) {
+            state.statsAutoOff = true;
+            GM_setValue('hep_stats_auto_off', true);
+            state.options.stats = false;
+            GM_setValue('hep_stats_enabled', false);
+            off.push('拣货统计条');
+        }
+        state.lastError = err;
+        if (off.length) {
+            console.warn('[批次增强] 登录态失效，已自动关闭 ' + off.join(' / ') + '（需手动开启）：' + err);
+        }
         paintSettings();
     }
+
+    // 兼容旧调用名
+    function disableHistoryByAuth(msg) { disableByAuth(msg); }
 
     // 历史批次：后端分页（筛选条件随请求下发，一次只取当前页）
     function historyQuery(page) {
@@ -445,8 +870,11 @@
                 state.orders = d.items;
                 state.orderMap = map;
                 state.ordersAt = fetchBaseline(d.fetchedAt);
+                warmPickDetails();   // 预热拣货中批次明细，用于「需要注意」超时告警
                 const root = cardRoot();
                 if (root) applyTimeCells(root);
+            // 筛选开着时顺带重排：批次完结后能立刻退出「只看超时批次」
+            if (state.pickOverFilter && root) applyNativeFilter(root);
             })
             .catch(function () { /* 忽略时间列刷新失败 */ })
             .then(function () { state.loadingOrders = false; });
@@ -460,6 +888,7 @@
         if (spin) spin.classList.toggle('on', !!on);
     }
     function loadPickStats(force) {
+        if (!state.options.stats) return; // 统计条已关闭：不再请求 /batch/pick-status
         if (!state.authorized || state.loadingPickStats) return;
         state.loadingPickStats = true;
         if (force) setStatSpinning(true);
@@ -502,8 +931,6 @@
         if (!silent) alert('已重新申请识别码，请查看右下角提示并在后台授权');
     }
 
-    // ====== 设置面板（并入底座脚本的「条形码设置」） ======
-    let hepSettings = null;
 
     // 跨 iframe 暴露状态 / 操作：设置面板可能和批次模块不在同一个文档
     function exposeApi() {
@@ -515,31 +942,42 @@
                         code: state.code,
                         authorized: state.authorized,
                         apiBase: state.apiBase,
-                        options: { history: !!state.options.history, live: !!state.options.live },
-                        historyAutoOff: !!state.historyAutoOff
+                        options: {
+                            history: !!state.options.history, live: !!state.options.live,
+                            stats: !!state.options.stats, filters: !!state.options.filters,
+                            detail: !!state.options.detail, theme: !!state.options.theme,
+                            alert: !!state.options.alert,
+                            alertMin: Number(state.options.alertMin) || ALERT_MIN_DEFAULT
+                        },
+                        historyAutoOff: !!state.historyAutoOff,
+                        statsAutoOff: !!state.statsAutoOff
                     };
                 },
                 setOptions: function (patch) {
                     if (!patch) return false;
                     let changed = false;
-                    if (typeof patch.history === 'boolean' && patch.history !== state.options.history) {
-                        state.options.history = patch.history;
-                        GM_setValue('hep_history_enabled', patch.history);
-                        // 手动开启：清除「登录态失效自动关闭」标记
-                        if (patch.history) {
-                            state.historyAutoOff = false;
-                            GM_setValue('hep_history_auto_off', false);
+                    OPTION_ROWS.forEach(function (o) {
+                        if (typeof patch[o.key] !== 'boolean' || patch[o.key] === state.options[o.key]) return;
+                        state.options[o.key] = patch[o.key];
+                        GM_setValue(o.gm, patch[o.key]);
+                        // 历史批次：手动开启时清掉「登录态失效自动关闭」标记；关闭时退出历史页签
+                        if (o.key === 'history') {
+                            if (patch.history) {
+                                state.historyAutoOff = false;
+                                GM_setValue('hep_history_auto_off', false);
+                            } else if (state.historyMode) {
+                                setHistoryMode(false);
+                            }
                         }
-                        if (!patch.history && state.historyMode) setHistoryMode(false);
+                        // 统计条：手动开启时清掉「登录态失效自动关闭」标记
+                        if (o.key === 'stats' && patch.stats) {
+                            state.statsAutoOff = false;
+                            GM_setValue('hep_stats_auto_off', false);
+                        }
+                        // 秒级走时：关闭时立刻把三列还原成原生文本并摘掉标记
+                        if (o.key === 'live' && !patch.live) restoreNativeCells(cardRoot());
                         changed = true;
-                    }
-                    // 秒级走时：关闭时立刻把三列还原成原生文本并摘掉标记，改由页面原生刷新
-                    if (typeof patch.live === 'boolean' && patch.live !== state.options.live) {
-                        state.options.live = patch.live;
-                        GM_setValue('hep_live_tick', patch.live);
-                        if (!patch.live) restoreNativeCells(cardRoot());
-                        changed = true;
-                    }
+                    });
                     if (changed && state.started) {
                         sync();
                         if (state.historyMode) renderHistory();
@@ -555,7 +993,17 @@
                     state.authorized = false;
                     state.code = '';
                     paintChip();
-                    if (state.started) ensureDevice();
+                    if (state.started) ensureDevice(); // 后端地址变了：本实例也要重新申请识别码
+                    return true;
+                },
+                setAlertMin: function (min) {
+                    const m = Number(min) || ALERT_MIN_DEFAULT;
+                    if (m === state.options.alertMin) return false;
+                    state.options.alertMin = m;
+                    GM_setValue('hep_alert_min', m);
+                    const root = cardRoot();
+                    if (root) renderStatBar(root);   // 阈值变了，命中数量随之变化
+                    scheduleSync();                  // 筛选开着时同步过滤结果
                     return true;
                 },
                 reset: function () {
@@ -591,222 +1039,19 @@
         try { return window.__HEP_BATCH_API__ || null; } catch (e) { return null; }
     }
 
-    function buildSettings() {
-        const box = document.createElement('div');
-        box.id = 'hep-settings';
-        box.className = 'hep-set';
-        box.innerHTML =
-            '<div class="hep-set-head">' +
-            '<span class="hep-set-title">批次单增强</span>' +
-            '<span class="hep-set-badge" id="hep-auth-text">—</span>' +
-            '</div>' +
-            '<div class="hep-set-opts">' +
-            '<label class="hep-set-opt">' +
-            '<span class="hep-set-label">历史批次</span>' +
-            '<span class="hep-switch"><input type="checkbox" id="hep-opt-history"><i></i></span>' +
-            '</label>' +
-            '<label class="hep-set-opt" title="剩余时间每秒倒计时、作业 / 打包时长每秒正计时；只改数字，不动进度条">' +
-            '<span class="hep-set-label">秒级走时</span>' +
-            '<span class="hep-switch"><input type="checkbox" id="hep-opt-live"><i></i></span>' +
-            '</label>' +
-            '</div>' +
-            '<div class="hep-set-info">' +
-            '<span class="hep-set-k">识别码</span>' +
-            '<span class="hep-set-code" id="hep-device-code">—</span>' +
-            '</div>' +
-            '<div class="hep-set-actions">' +
-            '<button type="button" id="hep-device-reset" class="hep-set-reset">重新申请授权</button>' +
-            '</div>' +
-            '<div id="hep-set-note" class="hep-set-note"></div>' +
-            '<div class="hep-set-note hep-set-foot">历史批次每天 04:00 由后端清空</div>';
+    
 
-        box.querySelector('#hep-device-reset').addEventListener('click', function () {
-            const api = findActiveApi();
-            if (api && api.status().started) {
-                api.reset();
-            } else {
-                GM_setValue('hep_device_id', '');
-                state.deviceId = '';
-                state.code = '';
-                state.authorized = false;
-            }
-            paintSettings();
-        });
+    
 
-        // 功能开关：历史批次 / 秒级走时
-        const historyBox = box.querySelector('#hep-opt-history');
-        const liveBox = box.querySelector('#hep-opt-live');
-        function applyOptions() {
-            const patch = { history: !!historyBox.checked, live: !!liveBox.checked };
-            const api = findActiveApi();
-            // 只要存在批次模块就交给它保存（不限「已启动」，否则开关只改了界面、没落盘）
-            if (api && api.setOptions) {
-                api.setOptions(patch);
-            } else {
-                state.options.history = patch.history;
-                GM_setValue('hep_history_enabled', patch.history);
-                if (patch.history) {
-                    state.historyAutoOff = false;
-                    GM_setValue('hep_history_auto_off', false);
-                }
-                state.options.live = patch.live;
-                GM_setValue('hep_live_tick', patch.live);
-                if (!patch.live) restoreNativeCells(cardRoot());
-            }
-            paintSettings();
-        }
-        historyBox.addEventListener('change', applyOptions);
-        liveBox.addEventListener('change', applyOptions);
-        return box;
-    }
 
-    function paintSettings() {
-        if (!hepSettings || !hepSettings.parentNode) return;
-        // 顶层壳页面与工作台 iframe 会各跑一份脚本：只允许「挂载设置卡的实例」刷新，
-        // 否则两个实例会交替写入提示语，出现「修改将在打开后生效」与清空说明来回闪烁。
-        // 原挂载者失联（如 iframe 刷新）超过 8 秒后由仍在运行的实例接管。
-        const owner = hepSettings.getAttribute('data-hep-owner');
-        if (owner && owner !== INSTANCE_ID) {
-            const ownerAt = Number(hepSettings.getAttribute('data-hep-owner-at')) || 0;
-            if (Date.now() - ownerAt < 8000) return;
-        }
-        hepSettings.setAttribute('data-hep-owner', INSTANCE_ID);
-        hepSettings.setAttribute('data-hep-owner-at', String(Date.now()));
-        const api = findActiveApi();
-        const st = api ? api.status() : { started: false, code: state.code, authorized: state.authorized, apiBase: state.apiBase };
-        const auth = hepSettings.querySelector('#hep-auth-text');
-        if (auth) {
-            auth.textContent = st.authorized ? '已授权' : '未授权';
-            auth.style.color = st.authorized ? '#047857' : '#b45309';
-            auth.style.background = st.authorized ? '#ecfdf5' : '#fffbeb';
-        }
-        const codeEl = hepSettings.querySelector('#hep-device-code');
-        if (codeEl) codeEl.textContent = st.code || '—';
-        const note = hepSettings.querySelector('#hep-set-note');
-        if (note) {
-            const autoOff = st.historyAutoOff !== undefined
-                ? st.historyAutoOff
-                : (GM_getValue('hep_history_auto_off', false) === true);
-            if (autoOff) {
-                note.textContent = '登录态失效，历史批次已自动关闭，需手动勾选「历史批次」恢复';
-            } else {
-                note.textContent = st.started ? '' : '未打开批次单页面时，修改将在打开后生效';
-            }
-        }
-        // 开关状态以 GM 存储为准：跨框架共享，避免其他框架的旧状态把勾选状态刷回去
-        const hisBox = hepSettings.querySelector('#hep-opt-history');
-        if (hisBox) hisBox.checked = GM_getValue('hep_history_enabled', true) !== false;
-        const liveBox = hepSettings.querySelector('#hep-opt-live');
-        if (liveBox) liveBox.checked = GM_getValue('hep_live_tick', true) !== false;
-    }
 
-    // 同源文档集合（顶层壳页面 + 各层 iframe），用于把设置卡并入宿主的「条码设置」面板
-    function sameOriginDocs() {
-        const docs = [];
-        function add(win, depth) {
-            if (!win || depth > 3) return;
-            let doc = null;
-            try { doc = win.document; } catch (e) { return; }
-            if (!doc || docs.indexOf(doc) >= 0) return;
-            docs.push(doc);
-            let frames = null;
-            try { frames = win.frames; } catch (e) { return; }
-            for (let i = 0; frames && i < frames.length; i++) add(frames[i], depth + 1);
-        }
-        let topWin = window;
-        try { topWin = window.top || window; } catch (e) { topWin = window; }
-        add(topWin, 0);
-        if (docs.indexOf(document) < 0) docs.push(document);
-        return docs;
-    }
+    
 
-    function findHostPanel() {
-        const docs = sameOriginDocs();
-        for (let i = 0; i < docs.length; i++) {
-            try {
-                const panel = docs[i].getElementById('tm-config-panel');
-                const saveBtn = docs[i].getElementById('saveConfigBtn');
-                if (panel && saveBtn) return { doc: docs[i], panel: panel, saveBtn: saveBtn };
-            } catch (e) { /* 跨域忽略 */ }
-        }
-        return null;
-    }
+    
 
-    function mountSettings() {
-        const host = findHostPanel();
-        if (!host) return false;
-        const row = host.saveBtn.parentNode;
-        const body = row && row.parentNode;
-        if (!body) return false;
-        if (hepSettings && hepSettings.parentNode === body) return true;
-        // 另有实例已挂过设置卡：直接复用，避免出现两张「批次增强」
-        const existed = body.querySelector('.hep-set');
-        if (existed) {
-            hepSettings = existed;
-            paintSettings();
-            return true;
-        }
-        if (!hepSettings) hepSettings = buildSettings();
-        injectCss(host.doc); // 跨文档挂载时宿主文档也需要一份样式
-        body.insertBefore(hepSettings, row);
-        hepSettings.setAttribute('data-hep-owner', INSTANCE_ID); // 挂载者负责刷新设置卡
-        hepSettings.setAttribute('data-hep-owner-at', String(Date.now()));
-        // 多个框架的实例可能同时挂载：只保留一张设置卡
-        const cards = body.querySelectorAll('.hep-set');
-        if (cards.length > 1) {
-            for (let i = 1; i < cards.length; i++) {
-                if (cards[i] !== hepSettings && cards[i].parentNode) {
-                    cards[i].parentNode.removeChild(cards[i]);
-                }
-            }
-            if (hepSettings !== cards[0] && cards[0].parentNode) {
-                if (hepSettings.parentNode) hepSettings.parentNode.removeChild(hepSettings);
-                hepSettings = cards[0];
-            }
-        }
-        // 已并入宿主面板：移除浮动设置入口与浮层
-        const floatBox = document.getElementById('hep-settings-float');
-        if (floatBox && floatBox.parentNode) floatBox.parentNode.removeChild(floatBox);
-        const floatBtn = document.getElementById('hep-settings-btn');
-        if (floatBtn && floatBtn.parentNode) floatBtn.parentNode.removeChild(floatBtn);
-        paintSettings();
-        return true;
-    }
 
-    // 本页（及同源框架）没有宿主设置面板时，右下角提供「批次设置」浮动入口
-    function toggleFloatingSettings() {
-        let box = document.getElementById('hep-settings-float');
-        if (!box) {
-            box = document.createElement('div');
-            box.id = 'hep-settings-float';
-            box.className = 'hep-set-float';
-            if (!hepSettings) hepSettings = buildSettings();
-            box.appendChild(hepSettings);
-            document.body.appendChild(box);
-            paintSettings();
-        }
-        box.style.display = box.style.display === 'block' ? 'none' : 'block';
-    }
 
-    function ensureSettingsButton() {
-        if (!state.started) return;
-        const existing = document.getElementById('hep-settings-btn');
-        const floatBox = document.getElementById('hep-settings-float');
-        if (findHostPanel()) {
-            // 宿主「条码设置」面板存在（可能在其他同源框架里）：设置卡并入面板，不再显示第二个按钮
-            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-            if (floatBox && floatBox.parentNode) floatBox.parentNode.removeChild(floatBox);
-            return;
-        }
-        if (existing) return;
-        const btn = document.createElement('button');
-        btn.id = 'hep-settings-btn';
-        btn.type = 'button';
-        btn.className = 'hep-set-btn';
-        btn.textContent = '批次设置';
-        btn.addEventListener('click', toggleFloatingSettings);
-        document.body.appendChild(btn);
-    }
+    
 
     // ====== 定位「批次单状态监控」卡片 ======
     function cardRoot() {
@@ -840,33 +1085,49 @@
         } catch (e) { return null; }
     }
 
-    // 优先看页面主题标记，其次按卡片所在区域的实际背景亮度判断
+    // 深色判定：① 主题标记（html/body/任意祖先）② color-scheme ③ 页面底色 ④ 卡片向上找底色
     function isDarkTheme(root) {
+        const DARK_RE = /(^|[\s_-])(dark|night)([\s_-]|$)/;
         try {
-            const flags = [
-                document.documentElement.getAttribute('data-theme') || '',
-                (document.documentElement.className || '').replace(/\bhep-dark\b/g, ''), // 排除我们自己加的类
-                document.body ? (document.body.getAttribute('data-theme') || '') : '',
-                document.body ? String(document.body.className || '').replace(/\bhep-dark\b/g, '') : ''
-            ].join(' ').toLowerCase();
-            if (/(^|[\s_-])(dark|night)([\s_-]|$)/.test(flags)) return true;
+            const nodes = [document.documentElement, document.body].filter(Boolean);
+            // 主题标记可能挂在包裹层而不是 html/body：从卡片一路往上都看一遍
+            let up = root || cardRoot() || document.body;
+            for (let i = 0; up && i < 16; i++) { nodes.push(up); up = up.parentElement; }
+            const flags = nodes.map(function (el) {
+                const cls = String(el.className || '').replace(/\bhep-dark\b/g, '');   // 排除我们自己加的类
+                return (el.getAttribute ? (el.getAttribute('data-theme') || '') : '') + ' ' + cls;
+            }).join(' ').toLowerCase();
+            if (DARK_RE.test(flags)) return true;
         } catch (e) { /* 忽略 */ }
+        try {
+            const scheme = String(getComputedStyle(document.documentElement).colorScheme || '').toLowerCase();
+            if (scheme.indexOf('dark') >= 0 && scheme.indexOf('light') < 0) return true;
+        } catch (e) { /* 忽略 */ }
+        // 页面底色比卡片底色更能代表主题：先看 body，再退回从卡片向上找
+        const bodyLum = bgLum(document.body);
+        if (bodyLum != null) return bodyLum < 0.45;
         let el = root || cardRoot() || document.body;
         for (let i = 0; el && i < 12; i++) {
             const lum = bgLum(el);
             if (lum != null) return lum < 0.45;
             el = el.parentElement;
         }
-        const bodyLum = bgLum(document.body);
-        return bodyLum != null && bodyLum < 0.45;
+        return false;
     }
 
     function applyTheme(root) {
         let dark = false;
-        try { dark = isDarkTheme(root); } catch (e) { dark = false; }
-        if (dark === state.dark) return;
+        // 关掉「深色主题跟随」：固定浅色（只影响本插件注入的元素，不改原生页面）
+        if (state.options.theme) {
+            try { dark = isDarkTheme(root); } catch (e) { dark = false; }
+        }
+        // 不能只比 state：React 会整段重写 html.className，把我们的 hep-dark 抹掉，
+        // 此时 state.dark 仍是 true 就永远不会补回去（表现为深色适配突然失效）
+        const html = document.documentElement;
+        const has = html.classList.contains('hep-dark');
+        if (dark === state.dark && has === dark) return;
         state.dark = dark;
-        document.documentElement.classList.toggle('hep-dark', dark);
+        html.classList.toggle('hep-dark', dark);
         // 主题切换后原生输入框样式会变，延后一拍重新同步
         lastInputStyle = '';
         setTimeout(function () { applyNativeInputStyle(cardRoot()); }, 300);
@@ -904,7 +1165,41 @@
     }
 
     // ====== 原生筛选（拣货人员 / 对应滑道，本地过滤 DOM 行） ======
+    // 原生输入框是 React 受控组件：直接改 .value 不会更新它的内部 state，
+    // 下一次渲染会把旧值写回 DOM（表现为「清空后一闪又恢复」）。
+    // 必须调用原型上的 value setter 绕过 React 的 value tracker，再派发 input 事件。
+    function setNativeInputValue(el, val) {
+        if (!el) return;
+        const doc = el.ownerDocument || document;
+        const win = doc.defaultView || window;
+        let done = false;
+        try {
+            const proto = win.HTMLInputElement && win.HTMLInputElement.prototype;
+            const desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+            if (desc && desc.set) {
+                desc.set.call(el, val);
+                done = true;
+            }
+        } catch (e) { /* 退回直接赋值 */ }
+        if (!done) el.value = val;
+        try {
+            el.dispatchEvent(new win.Event('input', { bubbles: true }));
+        } catch (e) {
+            try {
+                const ev = doc.createEvent('Event');
+                ev.initEvent('input', true, false);
+                el.dispatchEvent(ev);
+            } catch (e2) { /* 忽略 */ }
+        }
+    }
+
     function injectFilters(root) {
+        // 关掉「人员/滑道筛选」：撤掉已注入的筛选框，交回原生筛选
+        if (!state.options.filters) {
+            const old = root.querySelector('.hep-fields');
+            if (old && old.parentNode) old.parentNode.removeChild(old);
+            return;
+        }
         if (root.querySelector('.hep-fields')) return;
         const dur = root.querySelector('input[placeholder="请输入整数"]');
         if (!dur) return;
@@ -923,6 +1218,7 @@
                 const ph = String(el.getAttribute('placeholder') || '').replace(/\s+/g, '');
                 return ph.indexOf('批次/波次单号') >= 0;
             })[0] || null;
+        state.gapsKey = '';
         const holder = document.createElement('span');
         holder.className = 'hep-fields';
         holder.innerHTML =
@@ -949,6 +1245,7 @@
             return function () {
                 state[key] = el.value;
                 state.historyPage = 1;
+                syncClearBtn(cardRoot());   // 任意筛选框有内容就高亮「清空筛选」
                 applyNativeFilter(cardRoot());
                 loadHistoryFiltered();
             };
@@ -964,13 +1261,17 @@
                 e.preventDefault();
                 picker.value = '';
                 packer.value = '';
-                orderNo.value = '';
+                // 原生「批次/波次单号」由 React 受控：必须走 setter + input 事件，
+                // 否则 React 下次渲染会把旧值写回来（清空后又被恢复）
+                if (nativeOrder) setNativeInputValue(nativeOrder, '');
+                else orderNo.value = '';
                 tunnel.value = '';
                 state.picker = '';
                 state.packer = '';
                 state.orderNo = '';
                 state.tunnel = '';
                 state.historyPage = 1;
+                syncClearBtn(cardRoot());
                 applyNativeFilter(cardRoot());
                 loadHistoryFiltered();
             });
@@ -1002,10 +1303,87 @@
         });
         applyNativeInputStyle(root);
         applyNativeButtonStyle(root);
+        unifyFieldGaps(root);
+    }
+
+    // ====== 统一筛选行间距 ======
+    // 目标：[拣货员][打包人][对应滑道][清空筛选][查询] 五个控件等距（FIELD_GAP）。
+    // 组内间距由 .hep-fields 的 gap 保证；组与左右原生元素之间的实际间隙来源不确定
+    // （可能是原生 margin，也可能是父级 flex gap），这里按实测几何反推需要补/减多少，
+    // 反复执行会自我校正，不会累积漂移。
+    const FIELD_GAP = 8;
+    function unifyFieldGaps(root) {
+        const scope = root || document;
+        if (!scope || !scope.querySelector) return;
+        const holder = scope.querySelector('.hep-fields') || (document.querySelector ? document.querySelector('.hep-fields') : null);
+        if (!holder || !holder.parentElement) return;
+        const kids = Array.prototype.slice.call(holder.querySelectorAll('.hep-input, .hep-clear-btn'));
+        if (!kids.length) return;
+        // 收敛锁：视口宽度 / 控件数量 / 主题都没变时，说明上一轮已经校平，直接跳过全部布局读取
+        const gapsKey = window.innerWidth + '|' + kids.length + '|' + (state.dark ? 'd' : 'l');
+        if (state.gapsKey === gapsKey) return;
+        const rect = function (el) {
+            try { return el.getBoundingClientRect(); } catch (e) { return null; }
+        };
+        const first = kids[0], last = kids[kids.length - 1];
+        const rf = rect(first), rl = rect(last);
+        if (!rf || !rl) return;
+        // 左邻：holder 之前最近一个可见兄弟
+        let prev = null;
+        for (let el = holder.previousElementSibling; el; el = el.previousElementSibling) {
+            const r = rect(el);
+            if (r && r.width > 1 && r.height > 1) { prev = el; break; }
+        }
+        // 右邻：原生「查询」按钮（可能不在同一个父级下，按文本在整个卡片里找）
+        let next = null;
+        const buttons = scope.querySelectorAll('button');
+        for (let i = 0; i < buttons.length; i++) {
+            const b = buttons[i];
+            if (b.closest && b.closest('.hep-fields')) continue;
+            if (String(txt(b)).replace(/\s+/g, '') !== '查询') continue;
+            const r = rect(b);
+            if (r && r.width > 1 && r.height > 1) { next = b; break; }
+        }
+        const cs = getComputedStyle(holder);
+        const curMl = parseFloat(cs.marginLeft) || 0;
+        const curMr = parseFloat(cs.marginRight) || 0;
+        let ml = curMl, mr = curMr;
+        const rp = prev ? rect(prev) : null;
+        const rn = next ? rect(next) : null;
+        // 实测间隙与目标间隙的差值，直接用 margin 补上（margin 与间隙 1:1）
+        if (rp && rp.right > 0) ml += (rp.right + FIELD_GAP) - rf.left;
+        if (rn && rn.left > 0) mr += (rl.right + FIELD_GAP) - rn.left;
+        // 限制在合理区间，避免原生布局异常时把整行拉坏
+        ml = Math.max(-40, Math.min(48, Math.round(ml)));
+        mr = Math.max(-40, Math.min(48, Math.round(mr)));
+        if (Math.abs(ml - curMl) >= 1) holder.style.marginLeft = ml + 'px';
+        if (Math.abs(mr - curMr) >= 1) holder.style.marginRight = mr + 'px';
+        if (cs.gap !== FIELD_GAP + 'px') holder.style.gap = FIELD_GAP + 'px';
+        if (rp && rn) state.gapsKey = gapsKey;   // 两端都量到了才算锁定，否则下轮重试
     }
 
     function applyNativeFilter(root) {
         if (!root) return;
+        // 自愈：预警批次已全部完结（或告警被关）时先摘掉「只看超时批次」，
+        // 否则过滤条件无人可命中，整张表会被隐藏成空表。
+        if (state.pickOverFilter && (!state.options.alert || !overPickList().length)) {
+            state.pickOverFilter = false;
+        }
+        // 关掉「人员/滑道筛选」：把所有被我们藏起来的行恢复显示
+        if (!state.options.filters) {
+            bodyRows(root).forEach(function (tr) {
+                if (tr.style.display === 'none') tr.style.display = '';
+            });
+            return;
+        }
+        // 快路径（最前）：四个条件都为空且没开「需要注意」时，连表头都不必扫
+        if (!state.picker.trim() && !state.packer.trim() && !state.orderNo.trim() &&
+            !state.tunnel.trim() && !state.pickOverFilter) {
+            bodyRows(root).forEach(function (tr) {
+                if (tr.style.display === 'none') tr.style.display = '';
+            });
+            return;
+        }
         const ths = headerCells(root);
         const heads = ths.map(txt);
         const personIdx = [];
@@ -1056,11 +1434,20 @@
                 show = cell === tk ||
                     (cell !== '' && tk !== '' && !isNaN(Number(cell)) && !isNaN(Number(tk)) && Number(cell) === Number(tk));
             }
-            tr.style.display = show ? '' : 'none';
+            // 「需要注意」筛选：只看拣货超时的批次
+            if (show && state.pickOverFilter && state.options.alert) {
+                const it = orderIdx.length ? orderOf(tds, orderIdx[0]) : null;
+                show = !!(it && it.status === 'picking' && pickOverNo(String(it.batchOrderNo || '')));
+            }
+            // 同值不写：写 style 属性会触发 body 的 MutationObserver，把自己再叫起来
+            const wantDisplay = show ? '' : 'none';
+            if (tr.style.display !== wantDisplay) tr.style.display = wantDisplay;
         });
     }
 
-    // ====== 让筛选输入框与原生「请输入整数」输入框样式一致（Fusion next-input） ======
+    // ====== 让筛选输入框与原生输入框观感一致 ======
+    // 版式（高度 / 内边距 / 边框 / 宽度）沿用「批次作业时长」整数框的既有基线；
+    // 只让「字号与文字颜色」跟随原生「批次/波次单号」文本框，宽度保持不变。
     let lastInputStyle = '';
     let inputBaseBorderColor = '';
     let inputBaseShadow = '';
@@ -1068,11 +1455,24 @@
     function applyNativeInputStyle(root) {
         const scope = root || document;
         const native = scope.querySelector('#filterBatchOptTime') || scope.querySelector('input[placeholder="请输入整数"]');
-        const holder = document.querySelector('.hep-fields');
+        // 字体模板：原生「批次/波次单号」文本框（拿不到时退回版式模板）
+        let fontSrc = scope.querySelector('#filterBatchOrderNo');
+        if (!fontSrc) {
+            const list = scope.querySelectorAll('input');
+            for (let i = 0; i < list.length; i++) {
+                const ph = String(list[i].getAttribute('placeholder') || '').replace(/\s+/g, '');
+                if (ph.indexOf('批次/波次单号') >= 0) { fontSrc = list[i]; break; }
+            }
+        }
+        const holder = (scope.querySelector && scope.querySelector('.hep-fields')) || document.querySelector('.hep-fields');
         if (!native || !holder) return;
+        // 廉价预判：视口 / 主题 / 控件数量都没变就不必再做 getComputedStyle 采样
+        const preKey = window.innerWidth + '|' + (state.dark ? 'd' : 'l') + '|' + holder.childElementCount;
+        if (state.inputStyleKey === preKey) return;
         const wrap = native.closest('.next-input') || native;
         const cs = getComputedStyle(native);
         const ws = getComputedStyle(wrap);
+        const fs = getComputedStyle(fontSrc || native);
         let width = 0;
         try { width = Math.round(wrap.getBoundingClientRect().width); } catch (e) { width = 0; }
         if (!width || width < 20) width = 96;
@@ -1084,8 +1484,9 @@
             border: ws.border && ws.border.indexOf('0px') !== 0 ? ws.border : cs.border,
             borderRadius: ws.borderRadius && ws.borderRadius !== '0px' ? ws.borderRadius : cs.borderRadius,
             background: ws.backgroundColor && ws.backgroundColor !== 'rgba(0, 0, 0, 0)' ? ws.backgroundColor : cs.backgroundColor,
-            color: cs.color,
-            fontSize: cs.fontSize,
+            // 字号跟随「批次/波次单号」；文字颜色固定 #9AA3B3（与原生输入框解耦，避免被模板覆盖）
+            color: '#9AA3B3',
+            fontSize: fs.fontSize || cs.fontSize,
             lineHeight: cs.lineHeight,
             fontFamily: cs.fontFamily,
             boxShadow: ws.boxShadow && ws.boxShadow !== 'none' ? ws.boxShadow : ''
@@ -1099,6 +1500,8 @@
         }
         if (sig === lastInputStyle) return;
         lastInputStyle = sig;
+        state.inputStyleKey = preKey;
+        state.gapsKey = '';   // 输入框宽高变了，左右间隙需要重新校平
         inputBaseBorderColor = (ws.borderColor && ws.borderColor !== 'rgba(0, 0, 0, 0)') ? ws.borderColor : cs.borderColor;
         inputBaseShadow = style.boxShadow || '';
         for (let i = 0; i < inputs.length; i++) {
@@ -1110,6 +1513,26 @@
     }
 
     // ====== 「清空筛选」按钮复用原生「查询」按钮的样式（高度 / 边框 / 圆角 / 配色） ======
+    // 任意筛选条件有内容时高亮「清空筛选」按钮（四个框含原生「批次/波次单号」）
+    function syncClearBtn(scope) {
+        const s = scope || document;
+        const btn = s.querySelector('#hep-clear-filter');
+        if (!btn || !btn.classList) return;
+        const holder = btn.parentNode;
+        let has = false;
+        ['#hep-picker', '#hep-packer', '#hep-order-no', '#hep-tunnel'].forEach(function (sel) {
+            if (has) return;
+            const el = (holder && holder.querySelector ? holder.querySelector(sel) : null) ||
+                (s.querySelector ? s.querySelector(sel) : null);
+            if (el && String(el.value || '').trim()) has = true;
+        });
+        if (!has && s.querySelector) {
+            const nat = s.querySelector('#filterBatchOrderNo');
+            if (nat && String(nat.value || '').trim()) has = true;
+        }
+        btn.classList.toggle('on', has);
+    }
+
     function applyNativeButtonStyle(root) {
         const scope = root || document;
         const btn = scope.querySelector('#hep-clear-filter');
@@ -1121,6 +1544,9 @@
             if (txt(candidates[i]).replace(/\s+/g, '') === '查询') { native = candidates[i]; break; }
         }
         if (!native) return;
+        // 模板签名没变就不重算（省掉 getComputedStyle 与 10 次 style 写入）
+        const sig = window.innerWidth + '|' + (state.dark ? 'd' : 'l') + '|' + (native.className || '') + '|' + (btn.className || '');
+        if (state.btnStyleKey === sig) return;
         const cs = getComputedStyle(native);
         const style = {
             height: cs.height,
@@ -1137,6 +1563,7 @@
         Object.keys(style).forEach(function (k) {
             if (style[k]) btn.style[k] = style[k];
         });
+        state.btnStyleKey = sig;
     }
 
     // ====== 原生表格时间列：改用后端返回的时长 / 剩余时间快照（不做每秒跳动） ======
@@ -1325,6 +1752,63 @@
         return root.querySelector('.hippo-radio-group.text-radio-group-medium');
     }
 
+    // 切换到原生的某个状态分页（如「拣货中」）：点它内部的 radio，走页面自己的选中逻辑
+    function selectNativeTab(root, label) {
+        const group = tabGroup(root);
+        if (!group || !label) return false;
+        const want = String(label).replace(/\s+/g, '');
+        const labels = Array.prototype.slice.call(group.querySelectorAll('label.hippo-radio-wrapper'));
+        for (let i = 0; i < labels.length; i++) {
+            const lb = labels[i];
+            if (lb.id === 'hep-history-tab') continue;
+            const el = lb.querySelector('.hippo-radio-label') || lb;
+            const t = txt(el).replace(/\s+/g, '');
+            // 分页文案可能带计数（如「拣货中(12)」），用前缀匹配
+            if (t !== want && t.indexOf(want) !== 0) continue;
+            const input = lb.querySelector('input[type="radio"]');
+            // 已经在该分页就不必再点（以 radio 为准，避免类别滞后导致判断错误）
+            if (input ? input.checked : lb.classList.contains('checked')) return true;
+            try {
+                (input || lb).click();
+            } catch (e) {
+                try { lb.click(); } catch (e2) { return false; }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // 当前选中的原生分页文案（去掉计数后缀，如「拣货中(12)」→「拣货中」）
+    function currentNativeTabLabel(root) {
+        const group = tabGroup(root);
+        if (!group) return '';
+        const labels = Array.prototype.slice.call(group.querySelectorAll('label.hippo-radio-wrapper'));
+        for (let i = 0; i < labels.length; i++) {
+            const lb = labels[i];
+            if (lb.id === 'hep-history-tab') continue;
+            // 选中态以原生 radio 为准（插件的 checked 类可能滞后/残留），没有 radio 时才退回类
+            const input = lb.querySelector('input[type="radio"]');
+            const active = input ? !!input.checked : lb.classList.contains('checked');
+            if (!active) continue;
+            const el = lb.querySelector('.hippo-radio-label') || lb;
+            return txt(el).replace(/\s+/g, '').replace(/[（(].*$/, '');
+        }
+        return '';
+    }
+
+    // 关闭「需要注意」筛选：切回点开之前所在的分页（历史批次视图单独还原）
+    function restorePickOverTab() {
+        const back = state.pickOverPrevTab;
+        state.pickOverPrevTab = '';
+        if (!back) return false;
+        const root = cardRoot();
+        if (!root) return false;
+        if (back === 'history') {
+            if (state.options.history && !state.historyMode) setHistoryMode(true);
+            return true;
+        }
+        return selectNativeTab(root, back);
+    }
     function injectTab(root) {
         const group = tabGroup(root);
         if (!group) return;
@@ -1433,7 +1917,7 @@
     // ====== 前场/后场 × 状态 单数统计（放在「历史批次」右侧） ======
     // 数据来自工作台「拣货状态监控」同源接口（/batch/pick-status）：
     //   待组包 = waitGroupPack；组包中 = grouping；待拣货 = toPick；拣货中 = picking；
-    //   待拣未下 / 待拣已下 = toPickUnPush / toPickPushed（仅在该场有数据时显示）；
+    //   待拣未下 = toPickUnPush（仅在该场有数据时显示）；
     //   前后场按上游拣货分区（分区名含「后场」= 后场，其余 = 前场），跨区 / 虚拟分区不计
     function statCounts() {
         const zero = function () {
@@ -1444,6 +1928,75 @@
             '前场': Object.assign(zero(), src['前场'] || {}),
             '后场': Object.assign(zero(), src['后场'] || {})
         };
+    }
+
+    // ====== 拣货超时告警：批次下任一拣货单的拣货时长（pickDuration）超过阈值即命中 ======
+    // 时长只在批次明细接口里，拣货中批次需预热明细（30 秒缓存 + 并发上限）
+    function pickOverNo(no) {
+        const entry = state.details[no];
+        if (!entry || entry.error || !entry.data) return false;
+        const pos = entry.data.pickOrders || [];
+        for (let i = 0; i < pos.length; i++) {
+            const po = pos[i];
+            if (!po) continue;
+            // 只检测「正在拣货」的拣货单：已拣完 / 已取消的单子时长再长也不算超时
+            if (String(po.status) !== 'picking') continue;
+            if (Number(po.pickDuration) > alertSec()) return true;
+        }
+        return false;
+    }
+
+    function overPickList() {
+        if (!state.options.alert) return [];
+        return (state.orders || []).filter(function (it) {
+            return it && it.status === 'picking' && it.batchOrderNo && pickOverNo(String(it.batchOrderNo));
+        });
+    }
+
+    // 预警批次已全部完结（或告警总开关被关掉）：自动退出「只看超时批次」，
+    // 恢复到点击气泡之前的列表视图 —— 否则过滤条件无人可命中，表格会空掉。
+    function exitPickOverFilter() {
+        if (!state.pickOverFilter) return false;
+        state.pickOverFilter = false;
+        restorePickOverTab();          // 切回点开之前所在的分页
+        const root = cardRoot();
+        if (root) applyNativeFilter(root);
+        return true;
+    }
+
+    function pumpPickOverQueue() {
+        while (Object.keys(state.pickOverActive).length < DETAIL_MAX_CONCURRENT && state.pickOverQueue.length) {
+            const no = state.pickOverQueue.shift();
+            state.pickOverActive[no] = true;
+            apiRequest('GET', '/batch/orders/' + encodeURIComponent(no))
+                .then(function (d) {
+                    if (!d || !d.success) throw new Error((d && d.message) || '加载明细失败');
+                    state.details[no] = { at: Date.now(), data: d.data };
+                })
+                .catch(function (err) {
+                    state.details[no] = { at: Date.now(), error: err.message || '加载明细失败' };
+                })
+                .then(function () {
+                    delete state.pickOverActive[no];
+                    pumpPickOverQueue();
+                    const root = cardRoot();
+                    if (root) renderStatBar(root);   // 明细到货后刷新气泡
+                    scheduleSync();                  // 筛选开着时同步过滤结果
+                });
+        }
+    }
+
+    function warmPickDetails() {
+        if (!state.options.alert) return;
+        (state.orders || []).forEach(function (it) {
+            if (!it || it.status !== 'picking' || !it.batchOrderNo) return;
+            const no = String(it.batchOrderNo);
+            const hit = state.details[no];
+            if (hit && Date.now() - hit.at < DETAIL_TTL_MS) return;
+            if (state.pickOverActive[no] || state.pickOverQueue.indexOf(no) >= 0) return;
+            state.pickOverQueue.push(no);
+        });
+        pumpPickOverQueue();
     }
 
     function renderStatBar(root) {
@@ -1491,15 +2044,15 @@
         const c = statCounts();
         // 待拣货告警：>10 橙色，>18 红色，≥20 红色闪烁
         const pickCls = function (v) {
-            if (v >= 20) return 'hep-blink';
-            if (v > 18) return 'hep-danger';
+            if (v > 20) return 'hep-blink';
+            if (v > 16) return 'hep-danger';
             if (v > 10) return 'hep-warn';
             return '';
         };
         const seg = function (area) {
             const x = c[area];
             const items = STAT_STATUSES.filter(function (s) {
-                // optional 项（待拣未下 / 待拣已下）：该场为 0 时不显示
+                // optional 项（待拣未下）：该场为 0 时不显示
                 if (s.optional) return (Number(x[s.code]) || 0) > 0;
                 return true;
             }).map(function (s) {
@@ -1510,24 +2063,66 @@
             }).join('');
             return '<span class="hep-stat-seg"><span class="hep-stat-area">' + area + '</span>' + items + '</span>';
         };
-        const html = seg('前场') + '<span class="hep-stat-sep"></span>' + seg('后场');
+        // 拣货中 · 存在拣货单时长超过阈值：气泡告警（点击筛选 / 再次点击取消）
+        const over = overPickList();
+        // 超时批次已全部完结（或告警被关）：自动退出筛选，回到点击前的视图
+        if (state.pickOverFilter && (!state.options.alert || !over.length)) exitPickOverFilter();
+        const alertHtml = (over.length || state.pickOverFilter)
+            ? '<span id="hep-pick-alert" class="hep-stat-alert' + (state.pickOverFilter ? ' on' : '') +
+              '" title="拣货中 · 存在拣货时长 > ' + Math.round(alertSec() / 60) +
+              ' 分钟的拣货单（点击筛选 / 再次点击取消）">需要注意 <b>' + over.length + '</b></span>'
+            : '';
+        const html = seg('前场') + '<span class="hep-stat-sep"></span>' + seg('后场') + alertHtml;
         if (bar.innerHTML !== html) bar.innerHTML = html;
+        // 「需要注意」气泡：点击切换「只看超时批次」，再点一次取消
+        const alertEl = bar.querySelector('#hep-pick-alert');
+        if (alertEl && alertEl.getAttribute('data-hep-click') !== '1') {
+            alertEl.setAttribute('data-hep-click', '1');
+            alertEl.addEventListener('click', function () {
+                const turningOn = !state.pickOverFilter;
+                state.pickOverFilter = turningOn;
+                const r = cardRoot();
+                if (!r) return;
+                if (turningOn) {
+                    // 记住来时的分页（历史批次视图单独标记），再切到「拣货中」：
+                    // 超时批次都是 status=picking，停在别的分页过滤后一条都看不到
+                    state.pickOverPrevTab = state.historyMode ? 'history' : currentNativeTabLabel(r);
+                    if (state.historyMode) setHistoryMode(false);
+                    selectNativeTab(r, '拣货中');
+                } else {
+                    restorePickOverTab();   // 关闭筛选：切回点开之前的分页
+                }
+                applyNativeFilter(r);
+                renderStatBar(r);
+                scheduleSync();   // 分页切走后页面会重渲染，稍后再套一次筛选
+            });
+        }
 
         // 与「历史批次」标签垂直居中对齐：直接读取实测位置校正（原生分组可能是 inline-block / flex）
-        if (sample) {
-            if (bar.style.transform) bar.style.transform = '';
+        // 内容 / 视口 / 主题 / 选中分页都没变时，对齐位移不会变，省掉 2~4 次布局读取
+        const alignKey = window.innerWidth + '|' + (state.dark ? 'd' : 'l') + '|' +
+            (spin.classList.contains('on') ? 's' : '') + '|' + (sample ? (sample.getAttribute('class') || '') : '') + '|' + html;
+        if (sample && state.barAlignKey !== alignKey) {
+            // 直接在当前位移基础上求差值：不再「先清零 → 测量 → 再写」，省掉两次强制重排
+            const curDy = function (el) {
+                const m = /translateY\((-?[\d.]+)px\)/.exec(el.style.transform || '');
+                return m ? Number(m[1]) : 0;
+            };
             const lr = sample.getBoundingClientRect();
             const br = bar.getBoundingClientRect();
-            const dy = Math.round((lr.top + lr.bottom - br.top - br.bottom) / 2);
-            if (dy) bar.style.transform = 'translateY(' + dy + 'px)';
+            const dy = Math.round((lr.top + lr.bottom - br.top - br.bottom) / 2) + curDy(bar);
+            const wantTf = dy ? 'translateY(' + dy + 'px)' : '';
+            if ((bar.style.transform || '') !== wantTf) bar.style.transform = wantTf;
             // 气泡圈与统计条垂直居中（用 top 校正，避免覆盖旋转动画的 transform）
             if (spin.classList.contains('on')) {
-                spin.style.top = '';
+                const curTop = parseFloat(spin.style.top) || 0;
                 const br2 = bar.getBoundingClientRect();
                 const sr = spin.getBoundingClientRect();
-                const dy2 = Math.round((br2.top + br2.bottom - sr.top - sr.bottom) / 2);
-                if (dy2) spin.style.top = dy2 + 'px';
+                const dy2 = Math.round((br2.top + br2.bottom - sr.top - sr.bottom) / 2) + curTop;
+                const wantTop = dy2 ? dy2 + 'px' : '';
+                if ((spin.style.top || '') !== wantTop) spin.style.top = wantTop;
             }
+            state.barAlignKey = alignKey;
         }
     }
 
@@ -1723,6 +2318,7 @@
     }
 
     function openDetail(no, batchStatus) {
+        if (!state.options.detail) return; // 明细弹窗已关闭
         if (!no) return;
         state.detailNo = no;
         state.detailStatus = batchStatus || '';
@@ -1833,18 +2429,41 @@
         applyTabSelection(root);
     }
 
+    // 拣货统计条：关闭时把气泡和转圈元素一起摘掉，再交回原生分页
+    function syncStatBar(root) {
+        if (!state.options.stats) {
+            ['hep-stat-bar', 'hep-stat-spin'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+            });
+            return;
+        }
+        renderStatBar(root);
+    }
+
+    // body 观察器引用：sync 期间先断开，避免「我们写入 → 观察器 → 再 sync」的 250ms 自激循环
+    let bodyObserver = null;
+
     function sync() {
         if (!hasBatchTable()) return;
         const root = cardRoot();
         if (!root) return;
-        applyTheme(root);
-        ensureSettingsButton();
-        injectFilters(root);
-        injectTab(root);
-        renderStatBar(root);
-        applyModeState(root);
-        applyNativeFilter(root);
-        applyTimeCells(root);
+        if (bodyObserver) bodyObserver.disconnect();
+        try {
+            applyTheme(root);
+            ensureSettingsButton();
+            injectFilters(root);
+            injectTab(root);
+            syncStatBar(root);
+            applyModeState(root);
+            applyNativeFilter(root);
+            unifyFieldGaps(root);
+            warmPickDetails();
+            syncClearBtn(root);
+            applyTimeCells(root);
+        } finally {
+            if (bodyObserver) bodyObserver.observe(document.body, { childList: true, subtree: true });
+        }
     }
 
     function scheduleSync() {
@@ -1860,12 +2479,16 @@
         style.id = 'hep-css';
         style.textContent = [
             '.hep-fields{display:inline-flex;align-items:center;gap:8px;height:32px;margin:0 8px;vertical-align:middle;}',
-            '.hep-input{width:96px;height:32px;padding:0 8px;font-size:14px;color:#333;background:#fff;border:1px solid #d9d9d9;border-radius:4px;outline:none;line-height:30px;}',
+            '.hep-input{width:96px;height:32px;padding:0 8px;font-size:14px;color:#9AA3B3;background:#fff;border:1px solid #d9d9d9;border-radius:4px;outline:none;line-height:30px;}',
+            '.hep-input::placeholder{color:#9AA3B3;}',
             '.hep-input:focus{border-color:#1890ff;box-shadow:0 0 0 2px rgba(24,144,255,.12);}',
             '.hep-clear-btn{height:32px;padding:0 12px;font-size:14px;color:#4e7ef5;background:#fff;border:1px solid #d9d9d9;border-radius:4px;outline:none;cursor:pointer;line-height:30px;white-space:nowrap;}',
+            '.hep-clear-btn.on{background:#4e7ef5 !important;border-color:#4e7ef5 !important;color:#fff !important;}',
+            '.hep-clear-btn.on:hover{background:#3f6fe4 !important;border-color:#3f6fe4 !important;}',
             '#hep-history-tab{cursor:pointer;}',
             '#hep-history-tab .hippo-radio-label{cursor:pointer;color:rgb(123,131,148) !important;}',
             '#hep-history-tab.checked .hippo-radio-label{color:rgb(78,126,245) !important;}',
+            '#hep-history-tab:hover .hippo-radio-label{color:rgb(78,126,245) !important;}',
             '.hep-stat-bar{display:inline-flex;align-items:center;gap:8px;height:24px;margin-left:12px;font-size:12px;line-height:1;color:rgb(123,131,148);white-space:nowrap;vertical-align:middle;}',
             '.hep-stat-seg{display:inline-flex;align-items:center;gap:10px;height:100%;padding:0 10px;border-radius:999px;background:#f5f7fa;border:1px solid #eaedf2;box-sizing:border-box;}',
             '.hep-stat-area{font-weight:600;color:#6b7280;}',
@@ -1874,9 +2497,14 @@
             // 待拣货告警：橙 / 红 / 红色闪烁
             '.hep-stat-item b.hep-warn{color:#fa8c16;}',
             '.hep-stat-item b.hep-danger{color:#ff4d4f;}',
-            '.hep-stat-item b.hep-blink{color:#ff4d4f !important;animation:hep-blink .9s ease-in-out infinite;}',
+            '.hep-stat-item b.hep-blink{color:#ff4d4f !important;animation:hep-blink 1s ease-in-out infinite;}',
             '@keyframes hep-blink{0%,100%{opacity:1}50%{opacity:.3}}',
             '.hep-stat-sep{width:1px;height:14px;background:#e5e8ee;}',
+            // 拣货超时告警气泡：默认淡红底 → 激活（筛选打开）变实心红
+            '.hep-stat-alert{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:999px;background:#fff1f0;border:1px solid #ffa39e;color:#cf1322;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer;user-select:none;box-sizing:border-box;}',
+            '.hep-stat-alert b{font-weight:600;font-variant-numeric:tabular-nums;}',
+            '.hep-stat-alert:hover{border-color:#ff4d4f;}',
+            '.hep-stat-alert.on{background:#ff4d4f;border-color:#ff4d4f;color:#fff;}',
             // 手动刷新时的气泡圈（右侧加载指示）
             '.hep-stat-spin{display:none;position:relative;width:12px;height:12px;margin-left:8px;border-radius:50%;border:2px solid #e7ebf2;border-top-color:#4e7ef5;box-sizing:border-box;animation:hep-spin .7s linear infinite;vertical-align:middle;}',
             '.hep-stat-spin.on{display:inline-block;}',
@@ -1917,45 +2545,45 @@
             '.hep-table tbody tr[data-no]{cursor:pointer;}',
             '.hep-modal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;}',
             '.hep-modal-mask{position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.45);}',
-            '.hep-modal-panel{position:relative;display:flex;flex-direction:column;width:min(980px,94vw);height:min(88vh,880px);background:#1F1F2C;border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.55);overflow:hidden;}',
-            '.hep-modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #2E3142;font-size:14px;color:#b9c0d4;}',
+            '.hep-modal-panel{position:relative;display:flex;flex-direction:column;width:min(1220px,96vw);height:min(88vh,880px);background:#1F1F2C;border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.55);overflow:hidden;}',
+            '.hep-modal-head{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-bottom:1px solid #2E3142;font-size:13.5px;color:#b9c0d4;}',
             '.hep-modal-close{border:none;background:transparent;color:#b9c0d4;font-size:20px;line-height:1;cursor:pointer;}',
             '.hep-modal-close:hover{color:#fff;}',
-            '.hep-modal-body{flex:1;overflow-y:auto;padding:20px;}',
-            '.hep-detail-loading{padding:40px 0;text-align:center;color:#8b93a7;font-size:13px;}',
+            '.hep-modal-body{flex:1;overflow-y:auto;padding:14px;}',
+            '.hep-detail-loading{padding:30px 0;text-align:center;color:#8b93a7;font-size:13px;}',
             '.hep-detail-no{color:#e8ebf5;}',
             '.hep-flow-scroll{width:100%;overflow-x:auto;}',
             '.hep-flow{width:max-content;margin:0 auto;}',
             '.hep-flow-top{display:flex;justify-content:center;}',
-            '.hep-flow-top .hep-flow-card{width:300px;max-width:100%;}',
-            '.hep-flow-fork{position:relative;height:26px;}',
+            '.hep-flow-top .hep-flow-card{width:260px;max-width:100%;}',
+            '.hep-flow-fork{position:relative;height:22px;}',
             '.hep-fork-stem{position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed #3A3F52;}',
             '.hep-fork-bar{position:absolute;top:50%;border-top:1px dashed #3A3F52;}',
             '.hep-flow-cols{display:flex;align-items:flex-start;justify-content:center;}',
-            '.hep-flow-col{position:relative;flex:0 0 280px;min-width:0;}',
+            '.hep-flow-col{position:relative;flex:0 0 236px;min-width:0;}',
             '.hep-flow-col::before{content:"";position:absolute;left:50%;top:0;height:18px;border-left:1px dashed #3A3F52;}',
-            '.hep-flow-col-head{padding:24px 0 10px;text-align:center;}',
-            '.hep-flow-col-status{font-size:13px;color:#8b93a7;}',
-            '.hep-flow-col-picker{margin-top:4px;font-size:13px;color:#e8ebf5;}',
-            '.hep-flow-col-dur{margin-top:2px;font-size:13px;color:#e8ebf5;}',
-            '.hep-flow-card{padding:12px;background:#262A38;border:1px solid #333849;text-align:center;}',
-            '.hep-flow-card-line{font-size:13px;color:#e8ebf5;}',
+            '.hep-flow-col-head{padding:18px 0 8px;text-align:center;}',
+            '.hep-flow-col-status{font-size:12.5px;color:#8b93a7;}',
+            '.hep-flow-col-picker{margin-top:3px;font-size:12.5px;color:#e8ebf5;}',
+            '.hep-flow-col-dur{margin-top:2px;font-size:12.5px;color:#e8ebf5;}',
+            '.hep-flow-card{padding:9px;background:#262A38;border:1px solid #333849;text-align:center;}',
+            '.hep-flow-card-line{font-size:12.5px;color:#e8ebf5;}',
             '.hep-flow-card-line .hep-dot{margin-right:6px;}',
-            '.hep-flow-card-dur,.hep-flow-card-sub{margin-top:2px;font-size:13px;color:#e8ebf5;}',
+            '.hep-flow-card-dur,.hep-flow-card-sub{margin-top:2px;font-size:12.5px;color:#e8ebf5;}',
             '.hep-flow-card-sub{color:#a8b0c4;}',
-            '.hep-flow-tag{display:inline-block;margin-top:6px;padding:0 6px;border:1px solid #a61d24;border-radius:2px;background:#2A1215;color:#ff7875;font-size:12px;}',
-            '.hep-flow-link{position:relative;padding:16px 0;text-align:center;}',
+            '.hep-flow-tag{display:inline-block;margin-top:6px;padding:0 6px;border:1px solid #a61d24;border-radius:2px;background:#2A1215;color:#ff7875;font-size:11.5px;}',
+            '.hep-flow-link{position:relative;padding:12px 0;text-align:center;}',
             '.hep-flow-link::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed #3A3F52;}',
-            '.hep-flow-skus{padding:12px;background:#262A38;border:1px solid #333849;text-align:center;}',
-            '.hep-flow-sku{margin-bottom:12px;}',
+            '.hep-flow-skus{padding:9px;background:#262A38;border:1px solid #333849;text-align:center;}',
+            '.hep-flow-sku{margin-bottom:9px;}',
             '.hep-flow-sku:last-child{margin-bottom:0;}',
-            '.hep-flow-sku-line{font-size:13px;color:#e8ebf5;}',
+            '.hep-flow-sku-line{font-size:12.5px;color:#e8ebf5;}',
             '.hep-flow-sku-line .hep-dot{margin-right:6px;}',
             '.hep-flow-sku-meta{margin-left:8px;color:#a8b0c4;}',
-            '.hep-flow-sku-name{margin-top:2px;font-size:13px;color:#8b93a7;}',
-            '.hep-flow-legend{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:18px;padding:10px 14px;border-top:1px solid #2E3142;font-size:12px;color:#8b93a7;}',
+            '.hep-flow-sku-name{margin-top:2px;font-size:12.5px;color:#8b93a7;}',
+            '.hep-flow-legend{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:14px;padding:8px 12px;border-top:1px solid #2E3142;font-size:11.5px;color:#8b93a7;}',
             '.hep-legend-item{display:inline-flex;align-items:center;}',
-            '.hep-legend-dot{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px;}',
+            '.hep-legend-dot{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:2px;}',
 
             // ====== 批次增强设置卡片 / 右下角浮动入口 ======
             '.hep-set{margin-top:10px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;font-size:12px;line-height:1.5;color:#334155;}',
@@ -1973,6 +2601,11 @@
             '.hep-switch input:checked + i{background:#2563eb;}',
             '.hep-switch input:checked + i::after{transform:translateX(16px);}',
             '.hep-switch input:focus-visible + i{box-shadow:0 0 0 3px rgba(37,99,235,.2);}',
+            '.hep-seg{display:inline-flex;flex:0 0 auto;border:1px solid #dbe3ec;border-radius:6px;overflow:hidden;background:#fff;}',
+            '.hep-seg button{padding:2px 9px;border:none;background:transparent;color:#475569;font-size:11px;line-height:18px;cursor:pointer;font-family:inherit;}',
+            '.hep-seg button + button{border-left:1px solid #e8edf3;}',
+            '.hep-seg button.active{background:#2563eb;color:#fff;}',
+            '.hep-seg button:hover:not(.active){color:#1890ff;}',
             '.hep-set-info{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border:1px solid #e8edf3;border-radius:8px;background:#fff;}',
             '.hep-set-k{flex:0 0 auto;font-size:11px;color:#94a3b8;}',
             '.hep-set-code{font-family:Consolas,"Courier New",monospace;font-size:13px;letter-spacing:1px;color:#15b1fe;word-break:break-all;}',
@@ -1988,17 +2621,23 @@
             '.hep-set-float .hep-set{margin-top:0;padding:0;border:none;background:transparent;}',
 
             // ====== 深色模式（html.hep-dark） ======
-            '.hep-dark .hep-input{background:#1f1f1f;border-color:#434343;color:#e5e5e5;}',
+            '.hep-dark .hep-input{background:#1f1f1f;border-color:#434343;color:#9AA3B3;}',
             '.hep-dark .hep-input:focus{border-color:#3c6fd6;box-shadow:0 0 0 2px rgba(78,126,245,.25);}',
             '.hep-dark .hep-clear-btn{background:#1f1f1f;border-color:#434343;color:#7fa4ff;}',
-            '.hep-dark .hep-input::placeholder{color:#8c8c8c;}',
+            '.hep-dark .hep-input::placeholder{color:#9AA3B3;}',
             '.hep-dark .hep-muted .hippo-radio-label{color:#a6a6a6 !important;}',
             '.hep-dark .hep-stat-bar{color:#a6a6a6;}',
             '.hep-dark .hep-stat-seg{background:#262626;border-color:#303030;}',
             '.hep-dark .hep-stat-area{color:#d9d9d9;}',
             '.hep-dark .hep-stat-item{color:#a6a6a6;}',
             '.hep-dark .hep-stat-item b{color:#f0f0f0;}',
+            // 深色下分级色必须显式声明：与上面的基础色特异性相同，否则会被它压成灰白
+            '.hep-dark .hep-stat-item b.hep-warn{color:#fa8c16;}',
+            '.hep-dark .hep-stat-item b.hep-danger{color:#ff4d4f;}',
             '.hep-dark .hep-stat-sep{background:#303030;}',
+            '.hep-dark .hep-stat-alert{background:#2a1a1a;border-color:#7a2b28;color:#ff9c94;}',
+            '.hep-dark .hep-stat-alert:hover{border-color:#ff4d4f;}',
+            '.hep-dark .hep-stat-alert.on{background:#ff4d4f;border-color:#ff4d4f;color:#fff;}',
             '.hep-dark .hep-stat-spin{border-color:#3a3a3a;border-top-color:#4e7ef5;}',
             '.hep-dark .hep-hist-head{color:#a6a6a6;}',
             '.hep-dark .hep-table thead th{background:#1f1f1f;border-bottom-color:#303030;color:#bfbfbf;}',
@@ -2045,6 +2684,9 @@
             '.hep-dark .hep-set-opt + .hep-set-opt{border-top-color:#303030;}',
             '.hep-dark .hep-set-label{color:#d9d9d9;}',
             '.hep-dark .hep-switch i{background:#434343;}',
+            '.hep-dark .hep-seg{background:#262626;border-color:#434343;}',
+            '.hep-dark .hep-seg button{color:#bfbfbf;}',
+            '.hep-dark .hep-seg button + button{border-left-color:#434343;}',
             '.hep-dark .hep-set-k{color:#8c8c8c;}',
             '.hep-dark .hep-set-code{color:#7cc4ff;}',
             '.hep-dark .hep-set-reset{background:#262626;border-color:#434343;color:#bfbfbf;}',
@@ -2090,7 +2732,16 @@
             }
         }, 1000);
 
-        new MutationObserver(scheduleSync).observe(document.body, { childList: true, subtree: true });
+        bodyObserver = new MutationObserver(scheduleSync);
+        bodyObserver.observe(document.body, { childList: true, subtree: true });
+        // 视口变化会改变列宽与间距：清掉收敛签名，让下一轮重新测量
+        window.addEventListener('resize', function () {
+            state.gapsKey = '';
+            state.btnStyleKey = '';
+            state.barAlignKey = '';
+            state.inputStyleKey = '';
+            scheduleSync();
+        });
         // 主题切换（html/body 的 class 或 data-theme 变化）后立即重新对齐
         const themeObserver = new MutationObserver(scheduleSync);
         themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
@@ -2102,23 +2753,9 @@
         });
     }
 
-    GM_registerMenuCommand('设置后端地址', function () {
-        const v = prompt('批次增强后端地址（/api 前缀，也可在设置面板中修改）', state.apiBase);
-        if (v && v.trim()) {
-            const next = v.trim().replace(/\/+$/, '');
-            const api = findActiveApi();
-            if (api) api.setBase(next);
-            else {
-                state.apiBase = next;
-                GM_setValue('hep_api_base', next);
-            }
-            alert('已保存：' + next + '（刷新页面生效）');
-        }
-    });
 
-    GM_registerMenuCommand('重新申请本机授权', function () {
-        resetDevice(false);
-    });
+
+
 
     exposeApi();
 

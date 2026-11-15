@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// --- 常量与状态管理 ---
+// --- 常量与状态管理 ---
 const STORAGE_KEY = 'barcode_history_v2';
 let historyData = [];
 
@@ -116,6 +116,8 @@ function updateDeviceAuthUI() {
     if (hasProduct) {
         setProductActionButtons(lastGenContext.result);
     }
+    // 授权状态变化后，同步「版本」下方的拣货状态统计条
+    try { syncPickStatsLine(); } catch (e) { /* 忽略 */ }
 }
 
 function openDeviceAuthModal() {
@@ -223,6 +225,84 @@ function parseJsonResponse(response) {
     });
 }
 
+// ====== 主页「版本」下方的拣货状态统计条（前场 / 后场 × 待拣货 / 拣货中）======
+// 数据源与工作台同源：GET /api/batch/pick-status（服务端缓存 10 秒），需本机授权
+const PICK_STATS_POLL_MS = 15000;
+let pickStatsTimer = null;
+
+function pickStatsLineEl() {
+    let el = document.getElementById('pickStatsLine');
+    if (el) return el;
+    const anchor = document.getElementById('versionInfo');
+    if (!anchor || !anchor.parentNode) return null;
+    el = document.createElement('div');
+    el.id = 'pickStatsLine';
+    el.style.cssText = 'font-size:12px;line-height:1.7;color:rgba(255,255,255,0.9);' +
+        'margin:2px 0 8px;display:none;font-variant-numeric:tabular-nums;';
+    anchor.parentNode.insertBefore(el, anchor.nextSibling);
+    return el;
+}
+
+// 待拣货分级配色：>10 橙 / >16 红 / >20 红加粗（与工作台统计条同一套阈值）
+function pickStatsColor(v) {
+    if (v > 20) return '#ffccc7';
+    if (v > 16) return '#ffa39e';
+    if (v > 10) return '#ffd591';
+    return 'inherit';
+}
+
+function renderPickStats(totals) {
+    const line = pickStatsLineEl();
+    if (!line) return;
+    const areas = ['前场', '后场'];
+    const seg = areas.map(function (area) {
+        const t = (totals && totals[area]) || {};
+        const toPick = Number(t.toPick) || 0;
+        const picking = Number(t.picking) || 0;
+        const weight = toPick > 16 ? 'font-weight:600;' : '';
+        return '<span style="opacity:.75;margin-right:4px;">' + area + '</span>' +
+            '待拣货 <b style="color:' + pickStatsColor(toPick) + ';' + weight + '">' + toPick + '</b>' +
+            '<span style="opacity:.45;margin:0 6px;">·</span>' +
+            '拣货中 <b>' + picking + '</b>';
+    }).join('<span style="opacity:.3;margin:0 10px;">|</span>');
+    line.innerHTML = seg;
+    line.style.display = '';
+}
+
+// cookie / 授权失效时直接收起来（不再空转请求）
+function hidePickStats() {
+    const line = document.getElementById('pickStatsLine');
+    if (line) line.style.display = 'none';
+}
+
+function refreshPickStats() {
+    if (!deviceAuth.authorized || !deviceAuth.deviceId) { hidePickStats(); return; }
+    if (document.hidden) return;
+    fetch(API_BASE + '/batch/pick-status', { headers: { 'X-Device-Id': deviceAuth.deviceId } })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+            if (!res || !res.success || !res.totals) { hidePickStats(); return; }
+            renderPickStats(res.totals);
+        })
+        .catch(function () { /* 网络抖动：保留上一次内容，不闪 */ });
+}
+
+// 授权状态变化时调用：授权了就拉一次并开始轮询，没授权就收起并停止
+function syncPickStatsLine() {
+    if (!deviceAuth.authorized) {
+        if (pickStatsTimer) { clearInterval(pickStatsTimer); pickStatsTimer = null; }
+        hidePickStats();
+        return;
+    }
+    refreshPickStats();
+    if (!pickStatsTimer) {
+        pickStatsTimer = setInterval(refreshPickStats, PICK_STATS_POLL_MS);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) refreshPickStats();
+        });
+    }
+}
+
 // --- 初始化 ---
 document.addEventListener('DOMContentLoaded', function () {
     loadHistory();
@@ -236,6 +316,7 @@ document.addEventListener('DOMContentLoaded', function () {
     reportVisitor();
     loadFeatureFlags();
     initDeviceAuth();
+    syncPickStatsLine();
     initHeaderTapTrigger();
     initCodeFormatCheck();
 });

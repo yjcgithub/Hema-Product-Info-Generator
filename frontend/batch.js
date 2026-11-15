@@ -43,17 +43,18 @@ const STATUS_GROUPS = [
 ];
 
 // 拣货状态统计条（与工作台「拣货状态监控」同源）：前场/后场 × 状态单数
-// 待拣未下 / 待拣已下 仅在该场有数据时显示
+// 待拣未下 仅在对应场次有数据时显示
 const STAT_STATUSES = [
     { code: 'waitingGrouped', label: '待组包' },
     { code: 'grouping', label: '组包中' },
     { code: 'toPick', label: '待拣货' },
     { code: 'toPickUnPush', label: '待拣未下', optional: true },
-    { code: 'toPickPushed', label: '待拣已下', optional: true },
     { code: 'picking', label: '拣货中' }
 ];
 const STAT_POLL_MS = 15000;             // 统计条刷新间隔
 const STAT_CLICK_THROTTLE_MS = 5000;    // 手动刷新节流
+const PICK_ALERT_SEC = 8 * 60;          // 拣货超时阈值：批次下任一拣货单时长超过 8 分钟即命中
+const DETAIL_MAX_CONCURRENT = 3;        // 明细预热并发上限，避免打爆上游
 
 const state = {
     items: [],
@@ -77,7 +78,10 @@ const state = {
     pickStats: null,      // 拣货状态统计（前场/后场 × 状态）
     loadingPickStats: false,
     statTimer: null,
-    lastStatClickAt: 0
+    lastStatClickAt: 0,
+    pickOverFilter: false, // 「需要注意」筛选开关：开启后列表只保留命中的批次
+    detailQueue: [],       // 待预热明细的批次号（拣货中批次）
+    detailActive: {}       // 正在拉取明细的批次号，避免重复请求
 };
 
 const dom = {
@@ -336,6 +340,7 @@ function loadOrders(force) {
             renderTable();
             updateQueryStatus();
             refreshHistory();
+            warmPickDetails(); // 拣货中批次预热明细，用于「需要注意」超时告警
         })
         .catch(function(err) {
             dom.queryStatus.textContent = '加载失败：' + (err.message || '未知错误');
@@ -371,7 +376,7 @@ function updateQueryStatus() {
 // ====== 拣货状态统计条（前场/后场 × 状态；点击可手动刷新） ======
 function statCounts() {
     const zero = function () {
-        return { waitingGrouped: 0, grouping: 0, toPick: 0, toPickUnPush: 0, toPickPushed: 0, picking: 0 };
+        return { waitingGrouped: 0, grouping: 0, toPick: 0, toPickUnPush: 0, picking: 0 };
     };
     const src = state.pickStats || {};
     return {
@@ -382,10 +387,72 @@ function statCounts() {
 
 // 待拣货告警：>10 橙色，>18 红色，≥20 红色闪烁
 function pickWarnCls(v) {
-    if (v >= 20) return 'blink';
-    if (v > 18) return 'danger';
+    if (v > 20) return 'blink';
+    if (v > 16) return 'danger';
     if (v > 10) return 'warn';
     return '';
+}
+
+// ====== 拣货超时告警：批次下任一拣货单的拣货时长（pickDuration）超过 8 分钟即命中 ======
+// 时长只在批次明细接口里，拣货中批次需预热明细（30 秒缓存 + 并发上限）
+function pickOverNo(no) {
+    const entry = state.details[no];
+    if (!entry || entry.error || !entry.data) return false;
+    const pos = entry.data.pickOrders || [];
+    for (let i = 0; i < pos.length; i++) {
+        if (Number(pos[i] && pos[i].pickDuration) > PICK_ALERT_SEC) return true;
+    }
+    return false;
+}
+
+function overPickBatches() {
+    return (state.items || []).filter(function(it) {
+        return it && it.status === 'picking' && pickOverNo(String(it.batchOrderNo));
+    });
+}
+
+function warmPickDetails() {
+    (state.items || []).forEach(function(it) {
+        if (!it || it.status !== 'picking' || !it.batchOrderNo) return;
+        const no = String(it.batchOrderNo);
+        const hit = state.details[no];
+        if (hit && Date.now() - hit.at < DETAIL_TTL_MS) return;
+        if (state.detailActive[no] || state.detailQueue.indexOf(no) >= 0) return;
+        state.detailQueue.push(no);
+    });
+    pumpDetailQueue();
+}
+
+function pumpDetailQueue() {
+    while (Object.keys(state.detailActive).length < DETAIL_MAX_CONCURRENT && state.detailQueue.length) {
+        const no = state.detailQueue.shift();
+        state.detailActive[no] = true;
+        apiFetch('/batch/orders/' + encodeURIComponent(no))
+            .then(function(data) {
+                if (!data || !data.success) throw new Error((data && data.message) || '加载明细失败');
+                state.details[no] = { at: Date.now(), data: data.data };
+            })
+            .catch(function(err) {
+                state.details[no] = { at: Date.now(), error: err.message || '加载明细失败' };
+            })
+            .then(function() {
+                delete state.detailActive[no];
+                pumpDetailQueue();
+                scheduleAlertSync(); // 明细到货后尽快刷新气泡与筛选结果
+            });
+    }
+}
+
+// 明细并发到货时合并刷新，避免重复渲染
+let alertSyncTimer = null;
+function scheduleAlertSync() {
+    if (alertSyncTimer) return;
+    alertSyncTimer = setTimeout(function() {
+        alertSyncTimer = null;
+        if (!state.items.length) return;
+        renderStatBar();
+        renderTable();
+    }, 200);
 }
 
 function renderStatBar() {
@@ -404,7 +471,14 @@ function renderStatBar() {
         }).join('');
         return '<span class="stat-seg"><span class="stat-area">' + area + '</span>' + items + '</span>';
     };
-    dom.batchStat.innerHTML = seg('前场') + '<span class="stat-sep"></span>' + seg('后场');
+    // 拣货中 · 存在拣货单时长 > 8 分钟：统计气泡右侧告警，点击筛选 / 再次点击取消
+    const over = overPickBatches();
+    const alertHtml = (over.length || state.pickOverFilter)
+        ? '<span id="batchPickAlert" class="stat-alert' + (state.pickOverFilter ? ' on' : '') +
+          '" title="拣货中 · 存在拣货时长 > 8 分钟的拣货单（点击筛选 / 再次点击取消）">需要注意 <b>' +
+          over.length + '</b></span>'
+        : '';
+    dom.batchStat.innerHTML = seg('前场') + '<span class="stat-sep"></span>' + seg('后场') + alertHtml;
 }
 
 function setStatSpinning(on) {
@@ -576,9 +650,17 @@ function historyFiltered() {
 
 function visibleRows() {
     if (state.category === 'history') return historyFiltered();
-    const list = baseFiltered();
-    if (!state.category) return list;
-    return list.filter(function(it) { return categoryOf(it.status) === state.category; });
+    let list = baseFiltered();
+    if (state.category) {
+        list = list.filter(function(it) { return categoryOf(it.status) === state.category; });
+    }
+    // 「需要注意」：只保留拣货中且存在拣货单拣货时长超阈值的批次
+    if (state.pickOverFilter) {
+        list = list.filter(function(it) {
+            return it.status === 'picking' && pickOverNo(String(it.batchOrderNo));
+        });
+    }
+    return list;
 }
 
 function categoryOf(code) {
@@ -1018,9 +1100,16 @@ function bindEvents() {
         if (e.key === 'Enter') { e.preventDefault(); applyFilters(); }
     });
     dom.refreshBtn.addEventListener('click', function() { loadOrders(true); });
-    // 统计条：点击手动刷新（5 秒内最多一次，静默）
+    // 统计条：点击手动刷新（5 秒内最多一次，静默）；点「需要注意」气泡改为切换筛选
     if (dom.batchStat) {
-        dom.batchStat.addEventListener('click', function() {
+        dom.batchStat.addEventListener('click', function(e) {
+            if (e.target.closest && e.target.closest('#batchPickAlert')) {
+                state.pickOverFilter = !state.pickOverFilter;
+                renderStatBar();
+                renderTable();
+                updateQueryStatus();
+                return;
+            }
             const now = Date.now();
             if (now - state.lastStatClickAt < STAT_CLICK_THROTTLE_MS) return;
             state.lastStatClickAt = now;
@@ -1072,8 +1161,15 @@ function bindEvents() {
         if (!row) return;
         openDetail(row.getAttribute('data-no'), row.getAttribute('data-status'));
     });
-    dom.detailCloseBtn.addEventListener('click', closeDetail);
-    dom.detailMask.addEventListener('click', closeDetail);
+    // 关闭路径统一用委托：× 按钮 / 点遮罩 / 点弹窗空白处，三条都能关（手机上没有 Esc）
+    dom.detailModal.addEventListener('click', function(e) {
+        const t = e.target;
+        if (t === dom.detailCloseBtn || (dom.detailCloseBtn.contains && dom.detailCloseBtn.contains(t))) {
+            closeDetail();
+            return;
+        }
+        if (t === dom.detailModal || t === dom.detailMask) closeDetail();
+    });
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape' && state.detailNo) closeDetail();
     });

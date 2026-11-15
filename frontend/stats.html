@@ -9,7 +9,13 @@
     <link rel="preconnect" href="https://zh.yjmc.xyz">
     <!-- 缓存版本控制 -->
     <script>
-        window.__API_BASE__ = 'https://api.yjmc.xyz/api';
+        // API 来源优先级：URL 参数 ?api= > 线上前端域名（走独立 API 域名） > 其余地址（IP / 局域网 / 反代）同源 /api
+        window.__API_BASE__ = (function () {
+            var q = (location.search.match(/[?&]api=([^&]*)/) || [])[1];
+            if (q) return decodeURIComponent(q).replace(/\/+$/, '');
+            if (location.hostname === 'tm.yjmc.xyz') return 'https://api.yjmc.xyz/api';
+            return location.protocol + '//' + location.host + '/api';
+        })();
         window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
         document.write('<link rel="stylesheet" href="stats.css?t=' + window.__APP_VERSION__ + '">');
     </script>
@@ -22,7 +28,7 @@
 
         <div class="page-header">
             <div class="page-header-left">
-                <a href="https://tm.yjmc.xyz" class="back-link">← 返回主页</a>
+                <a href="tm.html" class="back-link">← 返回主页</a>
                 <h1>数据看板</h1>
                 <div id="versionInfo" class="version-info" style="font-size:11px;color:#999;"></div>
             </div>

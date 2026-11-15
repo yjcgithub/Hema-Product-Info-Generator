@@ -1,4 +1,4 @@
-/* 批次单状态监控（/batch.html） */
+﻿﻿﻿﻿/* 批次单状态监控（/batch.html） */
 * {
     box-sizing: border-box;
     margin: 0;
@@ -288,7 +288,7 @@ body {
 
 .stat-item b.warn { color: #fa8c16; }
 .stat-item b.danger { color: #ff4d4f; }
-.stat-item b.blink { color: #ff4d4f !important; animation: stat-blink .9s ease-in-out infinite; }
+.stat-item b.blink { color: #ff4d4f !important; animation: stat-blink 1s ease-in-out infinite; }
 
 @keyframes stat-blink {
     0%, 100% { opacity: 1; }
@@ -299,6 +299,38 @@ body {
     width: 1px;
     height: 14px;
     background: #e5e8ee;
+}
+
+/* 拣货超时告警气泡（点击筛选 / 再次点击取消） */
+.stat-alert {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: #fff1f0;
+    border: 1px solid #ffa39e;
+    color: #cf1322;
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.stat-alert b {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.stat-alert:hover { border-color: #ff4d4f; }
+
+.stat-alert.on {
+    background: #ff4d4f;
+    border-color: #ff4d4f;
+    color: #fff;
 }
 
 .stat-spin {
@@ -569,12 +601,19 @@ body {
     inset: 0;
     z-index: 100;
     display: flex;
-    align-items: center;
+    /* 顶部对齐 + 面板 margin:auto：面板比屏幕高时可滚动到顶部，
+       不会像 align-items:center 那样把标题栏（含关闭按钮）顶出屏幕 */
+    align-items: flex-start;
     justify-content: center;
+    padding: 12px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
 }
 
 .modal-mask {
-    position: absolute;
+    /* fixed：弹窗整体可滚动时遮罩仍铺满整屏，点空白处永远能关 */
+    position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.45);
 }
@@ -583,8 +622,18 @@ body {
     position: relative;
     display: flex;
     flex-direction: column;
-    width: min(980px, 94vw);
-    height: min(88vh, 880px);
+    width: min(980px, 100%);
+    /* 关键：flex 子项默认 min-width:auto，会被内部宽流程图（max-content）撑开，
+       导致面板连同右上角关闭键一起超出屏幕 —— 手机上表现为「打不开就关不掉」 */
+    min-width: 0;
+    max-width: 100%;
+    /* 用 max-height 而不是固定高度：内容少时自适应，内容多时不超过可视区 */
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);   /* 手机浏览器 / 微信：跟随真实可视高度 */
+    /* 内容很少时给个下限，但不能超过可视高度（超矮屏如横屏键盘弹出时） */
+    min-height: min(240px, calc(100vh - 24px));
+    min-height: min(240px, calc(100dvh - 24px));
+    margin: auto;
     background: #fff;
     border-radius: 8px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
@@ -595,6 +644,11 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex: 0 0 auto;
+    position: sticky;   /* 正文滚动时关闭按钮不被带走 */
+    top: 0;
+    z-index: 2;
+    background: #fff;
     padding: 14px 18px;
     border-bottom: 1px solid #f0f0f0;
     font-size: 14px;
@@ -602,12 +656,21 @@ body {
 }
 
 .modal-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;    /* 手指可点区域 */
+    min-height: 44px;
+    margin: -10px -10px -10px 0;
+    padding: 0 6px;
     border: none;
+    border-radius: 6px;
     background: transparent;
     color: #8c8c8c;
-    font-size: 20px;
+    font-size: 22px;
     line-height: 1;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
 }
 
 .modal-close:hover {
@@ -615,8 +678,11 @@ body {
 }
 
 .modal-body {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;          /* 关键：flex 子项允许收缩，否则面板会被内容撑破 */
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     padding: 20px;
 }
 
@@ -826,39 +892,126 @@ body {
     border-radius: 2px;
 }
 
-@media (max-width: 720px) {
-    .page {
-        padding: 12px 10px 32px;
+/* ================= 手机 / 平板适配 ================= */
+
+/* 平板与窄屏桌面：收紧表格密度，减少无谓横向滚动 */
+@media (max-width: 900px) {
+    .batch-table {
+        min-width: 940px;
+        font-size: 12.5px;
     }
 
-    .card {
-        padding: 12px;
+    .batch-table th,
+    .batch-table td {
+        padding: 9px 8px;
     }
 
-    .filter-input:first-child {
-        flex: 1 1 100%;
-        width: 100%;
-    }
-
-    .filter-number {
-        flex: 1;
-        width: auto;
-    }
-
-    .filter-row .btn {
-        flex: 1;
-    }
-
-    .status {
-        flex-basis: 100%;
-    }
-
-    .modal-panel {
-        width: 94vw;
-        height: 88vh;
-    }
-
-    .modal-body {
-        padding: 14px;
-    }
+    .col-no { min-width: 200px; }
+    .container-list { min-width: 170px; }
+    .container-cell { min-width: 120px; }
+    .remain-cell { width: 116px; }
+    .bar { width: 88px; }
 }
+
+/* 手机竖屏 */
+@media (max-width: 720px) {
+    html { -webkit-text-size-adjust: 100%; }
+
+    .page { padding: 10px 8px calc(24px + env(safe-area-inset-bottom)); }
+
+    /* 头部拆两行：标题一行、自动更新/刷新一行 */
+    .page-header { flex-direction: column; align-items: stretch; gap: 8px; }
+    .header-left h1 { font-size: 18px; }
+    .header-right { justify-content: space-between; }
+    .refresh-btn { height: 40px; padding: 0 14px; font-size: 15px; }
+    .auto-refresh { font-size: 14px; }
+    .auto-refresh input { width: 18px; height: 18px; }
+
+    .card { padding: 10px; border-radius: 10px; }
+
+    /* 筛选行：控件 40px 高、字号 16px（≥16px 才不会让 iOS 聚焦时放大页面） */
+    .filter-row { gap: 8px; }
+    .filter-input { height: 40px; font-size: 16px; }
+    .filter-input:first-child,
+    .filter-picker,
+    .filter-tunnel { flex: 1 1 100%; width: 100%; }
+    .filter-number { flex: 1 1 auto; width: auto; min-width: 0; height: 40px; font-size: 16px; }
+    .filter-label { flex: 0 0 auto; font-size: 14px; }
+    .filter-row .btn { flex: 1 1 100%; height: 40px; font-size: 15px; }
+    .status { flex-basis: 100%; }
+
+    .device-code { font-size: 26px; letter-spacing: 6px; text-indent: 6px; }
+
+    /* 状态分页：加高可点区域 */
+    .status-tabs { margin: 12px 0 2px; }
+    .status-tab { height: 30px; font-size: 15px; }
+
+    /* 统计条：允许换行，避免撑破卡片 */
+    .stat-row { flex-wrap: wrap; margin: 8px 0 0; }
+    .stat-bar { flex-wrap: wrap; gap: 6px; }
+    .stat-seg { height: 26px; }
+    .stat-alert { height: 26px; }
+
+    /* 表格：横向滚动 + 「批次/波次单号」列吸附固定，滑动时不丢失参照 */
+    .table-wrap {
+        margin-top: 8px;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+
+    .batch-table { min-width: 820px; }
+
+    .batch-table th.col-no,
+    .batch-table td.col-no {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: #fff;
+        box-shadow: 1px 0 0 #f0f0f0;
+    }
+
+    .batch-table th.col-no {
+        background: #fafafa;
+        z-index: 2;
+    }
+
+    .batch-table tbody tr:hover td.col-no { background: #fbfdff; }
+
+    .col-dot { width: 20px; }
+    .batch-table .empty { padding: 20px 0; }
+
+    /* 分页 */
+    .pager { gap: 6px; }
+    .pager-info { flex-basis: 100%; margin-right: 0; }
+    .pager-btn { height: 36px; padding: 0 14px; font-size: 14px; }
+    .pager-select { height: 36px; font-size: 14px; }
+
+    /* 批次明细弹窗：整屏抽屉式，标题栏固定在顶部 */
+    .modal { padding: 8px; }
+    .modal-panel {
+        width: 100%;
+        max-height: calc(100vh - 16px);
+        max-height: calc(100dvh - 16px);
+        border-radius: 10px;
+    }
+    .modal-header { padding: 10px 12px; font-size: 15px; }
+    .modal-close { font-size: 24px; min-width: 44px; min-height: 44px; margin: -8px -8px -8px 0; }
+    .modal-body { padding: 12px; }
+    .flow-col { flex: 0 0 240px; }
+    .flow-legend { gap: 12px; padding: 8px 12px; }
+}
+
+/* 窄屏手机（≤480px） */
+@media (max-width: 480px) {
+    .page { padding: 8px 6px calc(20px + env(safe-area-inset-bottom)); }
+    .header-left h1 { font-size: 17px; }
+    .col-no { min-width: 150px; }
+    .batch-table { min-width: 760px; }
+    .batch-table th,
+    .batch-table td { padding: 8px 6px; }
+    .flow-col { flex: 0 0 210px; }
+    .flow-top .flow-card { width: 240px; }
+}
+
+

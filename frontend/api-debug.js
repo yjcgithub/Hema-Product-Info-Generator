@@ -12,8 +12,19 @@ function showToast(message, type) {
     setTimeout(function() { toast.remove(); }, 2500);
 }
 
+// 按访问来源推导默认 API 地址：?api= 覆盖 > 线上前端域名走独立 API 域名 > 其余（IP / 局域网 / 反代）同源
+function defaultApiBase() {
+    var q = (location.search.match(/[?&]api=([^&]*)/) || [])[1];
+    if (q) return decodeURIComponent(q).replace(/\/+$/, '');
+    if (location.hostname === 'tm.yjmc.xyz') return 'https://api.yjmc.xyz/api';
+    return location.protocol + '//' + location.host + '/api';
+}
+
+// 优先用页面上「API 基础地址」输入框的值（可直接改地址调试），空则按访问来源推导
 function getApiBase() {
-    return 'https://api.yjmc.xyz/api';
+    var input = document.getElementById('apiBase');
+    var v = input && input.value ? String(input.value).trim() : '';
+    return (v || defaultApiBase()).replace(/\/+$/, '');
 }
 
 function toggleSection(id) {
@@ -220,11 +231,11 @@ function clearDisplay() {
 }
 
 window.onload = function() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const apiFromUrl = urlParams.get('api');
-    if (apiFromUrl) {
-        document.getElementById('apiBase').value = apiFromUrl;
-    }
+    // ?api= 指定的地址优先，否则填当前访问来源推导出来的地址（IP 访问时为同源 /api）
+    var urlParams = new URLSearchParams(window.location.search);
+    var apiFromUrl = urlParams.get('api');
+    var box = document.getElementById('apiBase');
+    if (box) box.value = apiFromUrl || defaultApiBase();
 
     setTimeout(checkHealth, 500);
 };
