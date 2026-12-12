@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== DOM 引用 ======
 const dom = {
     refreshBtn: document.getElementById('refreshBtn'),
     resetBtn: document.getElementById('resetBtn'),
@@ -1218,6 +1218,22 @@ function labourLogDetailHtml(detail) {
     return html;
 }
 
+// 班组状态操作日志：人员、状态变更（旧 → 新）、操作设备
+function staffLogDetailHtml(detail) {
+    var parts = [];
+    if (detail.name) parts.push(detail.name + (detail.userId ? '（' + detail.userId + '）' : ''));
+    else if (detail.userId) parts.push(detail.userId);
+    var from = detail.fromText || detail.fromStatus || '未知';
+    var to = detail.toText || detail.toStatus || '未知';
+    parts.push('状态 ' + from + ' → ' + to);
+    var html = '<br><span style="color:#6b7280;font-size:12px;line-height:1.7;">' +
+        escapeHtml(parts.join(' | ')) + '</span>';
+    if (detail.operator) {
+        html += '<br><span style="color:#9ca3af;font-size:12px;">操作设备: ' + escapeHtml(detail.operator) + '</span>';
+    }
+    return html;
+}
+
 function renderLogDetail(rec) {
     if (!rec) return '-';
 
@@ -1251,7 +1267,8 @@ function renderLogDetail(rec) {
             'reset_stats': '重置统计',
             'restore_snapshot': '恢复快照',
             'save_labour_capacities': '保存劳动能力',
-            'save_labour_capacities_batch': '批量保存劳动能力'
+            'save_labour_capacities_batch': '批量保存劳动能力',
+            'set_staff_state': '修改班组状态'
         };
         var actionLabel = actionMap[rec.action] || rec.action || '-';
         var targetLabel = rec.target || '-';
@@ -1262,6 +1279,12 @@ function renderLogDetail(rec) {
 
         if (rec.target === 'labour' && rec.detail && typeof rec.detail === 'object') {
             html += labourLogDetailHtml(rec.detail);
+            html += '</div>';
+            return html;
+        }
+
+        if (rec.target === 'staff' && rec.detail && typeof rec.detail === 'object') {
+            html += staffLogDetailHtml(rec.detail);
             html += '</div>';
             return html;
         }

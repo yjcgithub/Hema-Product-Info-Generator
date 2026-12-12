@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -90,8 +90,23 @@
                     <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
                         <input type="checkbox" id="featureFlowQuery" style="width:16px;height:16px;"> 流水查询
                     </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;" title="关闭后「库存查询」区域不再显示「后备任务」按钮，接口也会拒绝调用">
+                        <input type="checkbox" id="featureBackupQuery" style="width:16px;height:16px;"> 后备任务
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;" title="关闭后流水查询里的「同档口移库」只是普通文本，不再跳转移库查询">
+                        <input type="checkbox" id="featureFlowMoveJump" style="width:16px;height:16px;"> 流水·同档口移库跳转
+                    </label>
                     <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;">
                         <input type="checkbox" id="featureLabourQuery" style="width:16px;height:16px;"> 劳动能力
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;" title="关闭后首页隐藏「班组」入口，班组状态页停用并禁止调用相关接口">
+                        <input type="checkbox" id="featureStaffQuery" style="width:16px;height:16px;"> 班组状态
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;" title="开启后额外调用 getDispatchRecoverIndicators，显示回收率 / 派单回收 / 连续回收">
+                        <input type="checkbox" id="featureStaffIndicators" style="width:16px;height:16px;"> 班组状态·指标接口
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;" title="开启后额外调用 getWorkResources，补齐只在资源清单里的人员与工种">
+                        <input type="checkbox" id="featureStaffResources" style="width:16px;height:16px;"> 班组状态·资源接口
                     </label>
                     <button class="btn-primary btn-sm" id="featureSaveBtn" style="margin-left:auto">保存开关</button>
                 </div>
@@ -134,7 +149,7 @@
 
             <!-- 批次单监控 -->
             <div class="section">
-                <h3>批次单监控 <span class="hint">打开后页面会显示本机识别码，需在上方「授权管理」中完成授权；历史批次每天 04:00 清空</span></h3>
+                <h3>批次单监控 <span class="hint">打开后页面会显示本机识别码，需在上方「授权管理」中完成授权；历史批次存于独立库 history.db，保留 3 天</span></h3>
                 <div class="info-row">
                     <a href="batch.html" class="btn-primary btn-sm" style="text-decoration:none;display:inline-block;">打开批次单监控 →</a>
                 </div>
@@ -434,6 +449,48 @@
                 </div>
             </div>
 
+            <!-- 扫码失败反馈 -->
+            <div class="section" id="barcodeFeedbackSection" style="display:none">
+                <h3>扫码失败反馈 <span class="hint">条码生成页点「无法扫码」提交；可编辑条码数据或从 UMS 重取</span></h3>
+                <div class="info-row">
+                    <label>状态:</label>
+                    <select id="fbStatusFilter">
+                        <option value="">全部</option>
+                        <option value="new">待处理</option>
+                        <option value="fixed">已修复</option>
+                        <option value="ignored">已忽略</option>
+                    </select>
+                    <input type="text" id="fbKeyword" placeholder="条码 / 编码 / 名称 / 备注">
+                    <button class="btn-primary" id="fbQueryBtn">查询</button>
+                    <button class="btn-primary" id="fbRefreshBtn" style="margin-left:auto">刷新</button>
+                </div>
+                <div class="info-row"><span id="fbCounts" class="hint"></span></div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>输入</th>
+                                <th>条码</th>
+                                <th>编码</th>
+                                <th>名称 / 部门</th>
+                                <th>备注</th>
+                                <th>状态</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fbBody">
+                            <tr><td colspan="8" class="empty-tip">点击刷新加载反馈</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination">
+                    <button class="btn-primary btn-sm" id="fbPrevBtn">上一页</button>
+                    <span class="page-info" id="fbPageInfo">1/1</span>
+                    <button class="btn-primary btn-sm" id="fbNextBtn">下一页</button>
+                </div>
+            </div>
+
             <!-- 劳动能力修改记录 -->
             <div class="section" id="labourLogsSection">
                 <h3>劳动能力修改记录 <span class="hint">每次保存能力后记录人员与能力增删明细（按时间倒序，最多保留 5000 条）</span></h3>
@@ -464,6 +521,39 @@
                     <button class="btn-primary btn-sm" id="labourLogPrevBtn">上一页</button>
                     <span class="page-info" id="labourLogPageInfo">1/1</span>
                     <button class="btn-primary btn-sm" id="labourLogNextBtn">下一页</button>
+                </div>
+            </div>
+
+            <!-- 班组状态修改记录 -->
+            <div class="section" id="staffLogsSection">
+                <h3>班组状态修改记录 <span class="hint">每次修改班组工作状态后记录人员与状态变更（按时间倒序，最多保留 5000 条）</span></h3>
+                <div class="info-row">
+                    <label>搜索:</label>
+                    <input type="text" id="staffLogSearchInput" placeholder="按姓名/人员ID/状态/操作设备搜索">
+                    <button class="btn-primary" id="staffLogSearchBtn">搜索</button>
+                    <button class="btn-primary" id="staffLogRefreshBtn" style="margin-left:auto">刷新</button>
+                </div>
+                <div class="data-table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>人员</th>
+                                <th>人员 ID</th>
+                                <th>状态变更</th>
+                                <th>操作设备</th>
+                                <th>IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="staffLogBody">
+                            <tr><td colspan="6" class="empty-tip">点击刷新加载修改记录</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination">
+                    <button class="btn-primary btn-sm" id="staffLogPrevBtn">上一页</button>
+                    <span class="page-info" id="staffLogPageInfo">1/1</span>
+                    <button class="btn-primary btn-sm" id="staffLogNextBtn">下一页</button>
                 </div>
             </div>
 

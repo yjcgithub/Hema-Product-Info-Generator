@@ -5,6 +5,11 @@
 *.db-wal
 *.db-shm
 
+# 批次历史独立库（运行时生成）
+history.db
+history.db-wal
+history.db-shm
+
 # 日志
 logs/
 *.log

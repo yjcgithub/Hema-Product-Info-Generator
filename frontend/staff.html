@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>班组工作状态 - 拣货辅助工具</title>
+    <link rel="icon" href="https://zh.yjmc.xyz/code/logo.ico" type="image/x-icon">
+    <link rel="preconnect" href="https://api.yjmc.xyz" crossorigin>
+    <script>
+        // API 来源优先级：URL 参数 ?api= > 线上前端域名（走独立 API 域名） > 其余地址（IP / 局域网 / 反代）同源 /api
+        window.__API_BASE__ = (function () {
+            var q = (location.search.match(/[?&]api=([^&]*)/) || [])[1];
+            if (q) return decodeURIComponent(q).replace(/\/+$/, '');
+            if (location.hostname === 'tm.yjmc.xyz') return 'https://api.yjmc.xyz/api';
+            return location.protocol + '//' + location.host + '/api';
+        })();
+        window.__APP_VERSION__ = localStorage.getItem('__APP_VERSION__') || '';
+        document.write('<link rel="stylesheet" href="staff.css?t=' + window.__APP_VERSION__ + '">');
+    </script>
+</head>
+<body>
+<script>
+  // 被「劳动管理」页以 iframe 嵌入时（?embed=1）：隐藏标题/返回/版本，只留刷新按钮
+  if (/[?&]embed=1/.test(location.search)) {
+      document.documentElement.classList.add('embed-mode');
+      window.__HEP_NO_ANNOUNCEMENT__ = true;   // 嵌入时不重复弹公告（父页面已弹过）
+  }
+</script>
+<div class="page">
+    <header class="page-header">
+        <div class="header-left">
+            <a href="tm.html" class="back-link">← 返回主页</a>
+            <h1>班组工作状态</h1>
+            <div id="versionInfo" class="version-info"></div>
+        </div>
+        <div class="header-right">
+        </div>
+    </header>
+
+    <!-- 本机授权卡片 -->
+    <section id="authCard" class="card auth-card" style="display:none;">
+        <h2>本机授权</h2>
+        <p class="sub">班组状态查询 / 状态修改需要本机授权。请将下方识别码告知管理员，在「数据管理 → 授权管理」中完成授权，授权后本页会自动进入。</p>
+        <div class="device-code" id="deviceCode">----</div>
+        <p class="sub" id="authStatus">正在获取本机识别码…</p>
+    </section>
+
+    <!-- 功能已被管理员关闭 -->
+    <section id="featureOffCard" class="card auth-card" style="display:none;">
+        <h2>「班组状态」已关闭</h2>
+        <p class="sub">该功能已被管理员在「数据管理 → 功能开关」中关闭。<br>如需使用，请联系管理员重新开启。</p>
+    </section>
+
+    <!-- 主面板 -->
+    <section id="mainPanel" class="main-panel" style="display:none;">
+        <div class="summary" id="summary"></div>
+
+
+        <div class="toolbar">
+            <div class="tabs" id="statusTabs"></div>
+            <input type="search" id="searchInput" class="search-input" placeholder="搜索姓名" autocomplete="off">
+            <label class="check"><input type="checkbox" id="lowRateOnly"> 只看低回收率(&lt;20%)</label>
+            <div class="toolbar-right">
+                <button type="button" id="refreshBtn" class="btn btn-outline btn-sm">刷新</button>
+                <label class="switch" title="关闭后不再定时刷新，点「刷新」手动更新">
+                    <input type="checkbox" id="autoRefreshSwitch" checked>
+                    <span class="switch-track"><span class="switch-dot"></span></span>
+                    <span class="switch-label">自动刷新</span>
+                </label>
+            </div>
+        </div>
+
+        <div id="queryStatus" class="query-status"></div>
+
+        <div class="table-wrap">
+            <table class="staff-table">
+                <thead>
+                <tr>
+                    <th class="col-name">姓名</th>
+                    <th class="col-status" title="状态随列表自动 / 手动刷新；只有「未返回」和 UMS 未缓存的行可以点状态单独查实时状态">状态</th>
+                    <th class="col-dur">状态时长</th>
+                    <th class="col-rate">回收率</th>
+                    <th class="col-cnt">派单 / 回收</th>
+                    <th class="col-cons">连续回收</th>
+                    <th class="col-areas">分区</th>
+                    <th class="col-caps">工种</th>
+                    <th class="col-act">操作</th>
+                </tr>
+                </thead>
+                <tbody id="staffBody"></tbody>
+            </table>
+        </div>
+        <div class="footer-note">
+            数据来源：生产看板 <code>getPickOrderWorkStatusList</code>（工作状态）；
+            可在「数据管理 → 功能开关」额外开启 <code>getDispatchRecoverIndicators</code>（回收率）与
+            <code>getWorkResources</code>（人员资源）。自动刷新间隔 15 秒。
+            「小休 / 工作中」会真实改变现场人员状态，请谨慎操作。
+        </div>
+    </section>
+</div>
+
+<div id="confirmModal" class="modal" style="display:none;" aria-hidden="true">
+    <div class="modal-mask" id="confirmMask"></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="modal-header">
+            <span id="confirmTitle">确认操作</span>
+            <button type="button" class="modal-close" id="confirmClose" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body">
+            <p class="confirm-text" id="confirmText"></p>
+            <div class="confirm-warn" id="confirmWarn"></div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn" id="confirmCancel">取消</button>
+            <button type="button" class="btn" id="confirmOk">确定</button>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="toast" style="display:none;"></div>
+
+<script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+<script>document.write('<script src="staff.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// ====== 状态 ======
+// ====== 状态 ======
 const state = {
     store: 'products',                              // 当前数据集：'products'(普通商品) | 'products-s'(散称商品)
     token: readAdminToken(),                        // 会话 token
@@ -13,6 +13,13 @@ const state = {
     blacklist: [],                                  // 导入黑名单 [{ key, note, addedAt }]
     blPage: 1,                                      // 黑名单明细当前页码
     blPageSize: 20,                                 // 黑名单明细每页条数
+    fbPage: 1,
+    fbPageSize: 20,
+    fbTotal: 0,
+    fbStatus: '',
+    fbKeyword: '',
+    fbList: [],
+
     umsPage: 1,                                     // UMS 补录记录当前页码
     umsPageSize: 20,                                // UMS 补录记录每页条数
     umsKeyword: '',                                 // UMS 补录记录搜索关键词
@@ -21,6 +28,10 @@ const state = {
     labourLogPageSize: 20,                          // 劳动能力修改记录每页条数
     labourLogKeyword: '',                           // 劳动能力修改记录搜索关键词
     labourLogTotal: 0,                              // 劳动能力修改记录总条数
+    staffLogPage: 1,                                // 班组状态修改记录当前页码
+    staffLogPageSize: 20,                           // 班组状态修改记录每页条数
+    staffLogKeyword: '',                            // 班组状态修改记录搜索关键词
+    staffLogTotal: 0,                               // 班组状态修改记录总条数
     annList: [],                                    // 公告列表（全部，含禁用）
     annEditingId: null,                             // 当前编辑中的公告 ID（null 表示未选中）
     annEditingDraft: null,                          // 当前编辑中的公告草稿对象
@@ -103,6 +114,16 @@ const dom = {
     umsSearchInput: document.getElementById('umsSearchInput'),
     umsSearchBtn: document.getElementById('umsSearchBtn'),
     umsRefreshBtn: document.getElementById('umsRefreshBtn'),
+    barcodeFeedbackSection: document.getElementById('barcodeFeedbackSection'),
+    fbBody: document.getElementById('fbBody'),
+    fbStatusFilter: document.getElementById('fbStatusFilter'),
+    fbKeyword: document.getElementById('fbKeyword'),
+    fbQueryBtn: document.getElementById('fbQueryBtn'),
+    fbRefreshBtn: document.getElementById('fbRefreshBtn'),
+    fbCounts: document.getElementById('fbCounts'),
+    fbPrevBtn: document.getElementById('fbPrevBtn'),
+    fbNextBtn: document.getElementById('fbNextBtn'),
+    fbPageInfo: document.getElementById('fbPageInfo'),
     umsPrevBtn: document.getElementById('umsPrevBtn'),
     umsNextBtn: document.getElementById('umsNextBtn'),
     umsPageInfo: document.getElementById('umsPageInfo'),
@@ -113,6 +134,13 @@ const dom = {
     labourLogPrevBtn: document.getElementById('labourLogPrevBtn'),
     labourLogNextBtn: document.getElementById('labourLogNextBtn'),
     labourLogPageInfo: document.getElementById('labourLogPageInfo'),
+    staffLogBody: document.getElementById('staffLogBody'),
+    staffLogSearchInput: document.getElementById('staffLogSearchInput'),
+    staffLogSearchBtn: document.getElementById('staffLogSearchBtn'),
+    staffLogRefreshBtn: document.getElementById('staffLogRefreshBtn'),
+    staffLogPrevBtn: document.getElementById('staffLogPrevBtn'),
+    staffLogNextBtn: document.getElementById('staffLogNextBtn'),
+    staffLogPageInfo: document.getElementById('staffLogPageInfo'),
     annList: document.getElementById('annList'),
     annNewBtn: document.getElementById('annNewBtn'),
     annEditEmpty: document.getElementById('annEditEmpty'),
@@ -149,7 +177,12 @@ const dom = {
     featureReplenishQuery: document.getElementById('featureReplenishQuery'),
     featureMoveQuery: document.getElementById('featureMoveQuery'),
     featureFlowQuery: document.getElementById('featureFlowQuery'),
+    featureBackupQuery: document.getElementById('featureBackupQuery'),
+    featureFlowMoveJump: document.getElementById('featureFlowMoveJump'),
     featureLabourQuery: document.getElementById('featureLabourQuery'),
+    featureStaffQuery: document.getElementById('featureStaffQuery'),
+    featureStaffIndicators: document.getElementById('featureStaffIndicators'),
+    featureStaffResources: document.getElementById('featureStaffResources'),
     featureSaveBtn: document.getElementById('featureSaveBtn'),
     featureStatus: document.getElementById('featureStatus'),
     deviceAuthRefreshBtn: document.getElementById('deviceAuthRefreshBtn'),
@@ -355,6 +388,25 @@ function bindEvents() {
             }
         });
     }
+    // 扫码失败反馈
+    if (dom.fbRefreshBtn) dom.fbRefreshBtn.addEventListener('click', function () { state.fbPage = 1; loadBarcodeFeedback(); });
+    if (dom.fbQueryBtn) dom.fbQueryBtn.addEventListener('click', function () {
+        state.fbStatus = dom.fbStatusFilter ? dom.fbStatusFilter.value : '';
+        state.fbKeyword = dom.fbKeyword ? dom.fbKeyword.value.trim() : '';
+        state.fbPage = 1;
+        loadBarcodeFeedback();
+    });
+    if (dom.fbKeyword) dom.fbKeyword.addEventListener('keypress', function (e) {
+        if (e.key === 'Enter' && dom.fbQueryBtn) dom.fbQueryBtn.click();
+    });
+    if (dom.fbPrevBtn) dom.fbPrevBtn.addEventListener('click', function () { if (state.fbPage > 1) { state.fbPage--; loadBarcodeFeedback(); } });
+    if (dom.fbNextBtn) dom.fbNextBtn.addEventListener('click', function () { state.fbPage++; loadBarcodeFeedback(); });
+    if (dom.fbBody) dom.fbBody.addEventListener('click', function (e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-fb-act]') : null;
+        if (!btn) return;
+        onFeedbackAction(btn.getAttribute('data-fb-act'), parseInt(btn.getAttribute('data-fb-id'), 10));
+    });
+
     if (dom.umsRefreshBtn) {
         dom.umsRefreshBtn.addEventListener('click', function() {
             state.umsPage = 1;
@@ -404,6 +456,40 @@ function bindEvents() {
         dom.labourLogNextBtn.addEventListener('click', function() {
             const maxPage = Math.max(1, Math.ceil(state.labourLogTotal / state.labourLogPageSize));
             if (state.labourLogPage < maxPage) { state.labourLogPage++; loadLabourLogs(); }
+        });
+    }
+    // 班组状态修改记录
+    if (dom.staffLogSearchBtn) {
+        dom.staffLogSearchBtn.addEventListener('click', function() {
+            state.staffLogPage = 1;
+            state.staffLogKeyword = dom.staffLogSearchInput ? dom.staffLogSearchInput.value.trim() : '';
+            loadStaffLogs();
+        });
+    }
+    if (dom.staffLogSearchInput) {
+        dom.staffLogSearchInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                state.staffLogPage = 1;
+                state.staffLogKeyword = this.value.trim();
+                loadStaffLogs();
+            }
+        });
+    }
+    if (dom.staffLogRefreshBtn) {
+        dom.staffLogRefreshBtn.addEventListener('click', function() {
+            state.staffLogPage = 1;
+            loadStaffLogs();
+        });
+    }
+    if (dom.staffLogPrevBtn) {
+        dom.staffLogPrevBtn.addEventListener('click', function() {
+            if (state.staffLogPage > 1) { state.staffLogPage--; loadStaffLogs(); }
+        });
+    }
+    if (dom.staffLogNextBtn) {
+        dom.staffLogNextBtn.addEventListener('click', function() {
+            const maxPage = Math.max(1, Math.ceil(state.staffLogTotal / state.staffLogPageSize));
+            if (state.staffLogPage < maxPage) { state.staffLogPage++; loadStaffLogs(); }
         });
     }
     if (dom.annNewBtn) dom.annNewBtn.addEventListener('click', createAnnouncement);
@@ -574,7 +660,10 @@ function enterManagePanel() {
     loadDeviceAuthList();
     loadBatchPollStatus();
     applyUmsVisibility();
+    if (dom.barcodeFeedbackSection) dom.barcodeFeedbackSection.style.display = '';
+    loadBarcodeFeedback();
     loadLabourLogs();
+    loadStaffLogs();
 }
 
 function doLogout() {
@@ -1472,6 +1561,236 @@ function renderUmsRecords(list, totalPages) {
     }).join('');
 }
 
+// ====== 扫码失败反馈 ======
+function formatTs(ms) {
+    const d = new Date(Number(ms) || 0);
+    if (isNaN(d.getTime())) return '-';
+    const p = n => (n < 10 ? '0' + n : '' + n);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function loadBarcodeFeedback() {
+    if (!dom.fbBody) return;
+    if (!state.token) return;
+    dom.fbBody.innerHTML = '<tr><td colspan="8" class="empty-tip">加载中...</td></tr>';
+    const q = '?page=' + state.fbPage + '&pageSize=' + state.fbPageSize +
+        '&status=' + encodeURIComponent(state.fbStatus) +
+        '&keyword=' + encodeURIComponent(state.fbKeyword);
+    apiFetch('/barcode-feedback' + q, { auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw data;
+            state.fbTotal = data.total || 0;
+            renderBarcodeFeedback(data.items || [], data.pages || 1, data.counts || {});
+        })
+        .catch(err => {
+            dom.fbBody.innerHTML = '<tr><td colspan="8" class="empty-tip">加载失败</td></tr>';
+            showToast('加载扫码失败反馈失败：' + (err.message || '未知错误'), 'error');
+        });
+}
+
+function renderBarcodeFeedback(list, pages, counts) {
+    state.fbList = list;
+    const maxPage = Math.max(1, pages);
+    if (state.fbPage > maxPage) state.fbPage = maxPage;
+    if (dom.fbPageInfo) dom.fbPageInfo.textContent = state.fbPage + '/' + maxPage + '（共 ' + state.fbTotal + ' 条）';
+    if (dom.fbPrevBtn) dom.fbPrevBtn.disabled = state.fbPage <= 1;
+    if (dom.fbNextBtn) dom.fbNextBtn.disabled = state.fbPage >= maxPage;
+    if (dom.fbCounts) {
+        dom.fbCounts.textContent = '待处理 ' + (counts.new || 0) + ' · 已修复 ' + (counts.fixed || 0) +
+            ' · 已忽略 ' + (counts.ignored || 0) + ' · 全部 ' + (counts.all || 0);
+    }
+    if (!list.length) {
+        dom.fbBody.innerHTML = '<tr><td colspan="8" class="empty-tip">暂无扫码失败反馈</td></tr>';
+        return;
+    }
+    dom.fbBody.innerHTML = list.map(r => {
+        const st = r.status === 'fixed' ? '<span class="ums-tag ums-tag-ok">已修复</span>'
+            : (r.status === 'ignored' ? '<span class="ums-tag">已忽略</span>' : '<span class="ums-tag ums-tag-fail">待处理</span>');
+        const reasonLabel = r.reason === 'task' ? '过不了任务' : (r.reason === 'other' ? '其他' : '');
+        const ops = '<button class="btn-primary btn-sm" data-fb-act="edit" data-fb-id="' + r.id + '">编辑商品</button>' +
+            '<button class="btn-danger btn-sm" data-fb-act="delete" data-fb-id="' + r.id + '">删除</button>' +
+            '<button class="btn-primary btn-sm" data-fb-act="refetch" data-fb-id="' + r.id + '">UMS 重取</button>' +
+            (r.status === 'new'
+                ? '<button class="btn-sm" data-fb-act="fixed" data-fb-id="' + r.id + '">已修复</button>' +
+                  '<button class="btn-sm" data-fb-act="ignored" data-fb-id="' + r.id + '">忽略</button>'
+                : '<button class="btn-sm" data-fb-act="reopen" data-fb-id="' + r.id + '">重新处理</button>');
+        return '<tr data-fb-id="' + r.id + '">' +
+            '<td>' + escapeHtml(formatTs(r.created_at)) + (Number(r.dup_count) > 1 ? ' <span class="ums-tag" title="重复提交合并次数">×' + r.dup_count + '</span>' : '') + '</td>' +
+            '<td>' + escapeHtml(r.input || '-') + '</td>' +
+            '<td class="fb-col-barcode">' + escapeHtml(r.barcode || '-') + '</td>' +
+            '<td class="fb-col-code">' + escapeHtml(r.product_code || '-') + '</td>' +
+            '<td class="fb-col-name">' + escapeHtml(r.product_name || '-') +
+                (r.dept_name ? '<div class="hint fb-col-dept">' + escapeHtml(r.dept_name) + '</div>' : '<div class="hint fb-col-dept"></div>') + '</td>' +
+            '<td>' + (reasonLabel ? '<span class="ums-tag">' + reasonLabel + '</span> ' : '') + escapeHtml(r.note || '-') +
+                (r.resolution ? '<div class="hint">' + escapeHtml(r.resolution) + '</div>' : '') + '</td>' +
+            '<td>' + st + '</td>' +
+            '<td class="device-auth-actions fb-col-ops">' + ops + '</td>' +
+            '</tr>';
+    }).join('');
+}
+
+// 反馈操作的自建确认弹窗（替代浏览器 confirm，样式与站点统一）
+function fbConfirmModal(message, okText, onOk) {
+    const old = document.getElementById('fbConfirmModal');
+    if (old) old.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'fbConfirmModal';
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML =
+        '<div class="modal" style="max-width:360px">' +
+            '<h3>确认操作</h3>' +
+            '<div class="modal-body" style="font-size:14px;color:#555;line-height:1.7">' + escapeHtml(message) + '</div>' +
+            '<div class="modal-footer">' +
+                '<button class="btn-modal btn-cancel" id="fbConfirmCancel">取消</button>' +
+                '<button class="btn-modal btn-confirm" id="fbConfirmOk">' + escapeHtml(okText || '确定') + '</button>' +
+            '</div>' +
+        '</div>';
+    const close = function () { overlay.remove(); };
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+    overlay.querySelector('#fbConfirmCancel').addEventListener('click', close);
+    overlay.querySelector('#fbConfirmOk').addEventListener('click', function () {
+        close();
+        onOk();
+    });
+    document.body.appendChild(overlay);
+}
+
+function onFeedbackAction(act, id) {
+    if (!id) return;
+    if (act === 'edit') return startFeedbackProductEdit(id);
+    if (act === 'delete') {
+        fbConfirmModal('删除这条反馈？此操作不可恢复。', '删除', function () {
+            apiFetch('/barcode-feedback/' + id, { method: 'DELETE', auth: true })
+                .then(r => r.json())
+                .then(d => {
+                    if (!d || !d.success) throw new Error((d && d.message) || '删除失败');
+                    showToast('已删除', 'success');
+                    loadBarcodeFeedback();
+                })
+                .catch(e => showToast('删除失败：' + ((e && e.message) || '未知错误'), 'error'));
+        });
+        return;
+    }
+    const label = act === 'refetch' ? '从 UMS 重新获取' : act === 'fixed' ? '标记已修复' : (act === 'ignored' ? '忽略该反馈' : '重新处理');
+    const doAction = function () {
+        showToast(label + '…');
+        apiFetch('/barcode-feedback/' + id, { method: 'POST', auth: true, body: { action: act } })
+            .then(r => r.json())
+            .then(d => {
+                if (!d.success) throw d;
+                showToast(label + '成功', 'success');
+                loadBarcodeFeedback();
+            })
+            .catch(e => showToast(label + '失败：' + ((e && e.message) || '未知错误'), 'error'));
+    };
+    if (act === 'refetch') { doAction(); return; }
+    fbConfirmModal(label + '？', label, doAction);
+}
+
+// 编辑商品：直接改商品库（products / products-s）里的这条商品，样式与商品列表的内联编辑一致
+function startFeedbackProductEdit(id) {
+    const rec = (state.fbList || []).find(x => x.id === id);
+    if (!rec) return;
+    const keys = [rec.barcode, rec.product_code, rec.input].filter(Boolean);
+    const stores = ['products', 'products-s'];
+
+    const tryNext = function (si, ki) {
+        if (si >= stores.length) {
+            showToast('商品库里没有该商品，请先「UMS 重取」或到商品列表补录后再编辑', 'error');
+            return;
+        }
+        if (ki >= keys.length) { tryNext(si + 1, 0); return; }
+        apiFetch('/' + stores[si] + '/query?input=' + encodeURIComponent(keys[ki]))
+            .then(r => r.json())
+            .then(d => {
+                if (d && d.found && d.product) {
+                    openFeedbackInlineEdit(rec, stores[si], d.product);
+                } else {
+                    tryNext(si, ki + 1);
+                }
+            })
+            .catch(() => tryNext(si, ki + 1));
+    };
+    tryNext(0, 0);
+}
+
+// 弹出「编辑商品」窗口：字段与商品列表一致，保存直接写商品库
+function openFeedbackInlineEdit(rec, store, product) {
+    const old = document.getElementById('fbProductModal');
+    if (old) old.remove();
+
+    const barcode = String(product.barcode || rec.barcode || '');
+    const code = String(product.code || rec.product_code || '');
+    const name = String(product.name || rec.product_name || '');
+    const dept = String(product.deptName || rec.dept_name || '');
+
+    const overlay = document.createElement('div');
+    overlay.id = 'fbProductModal';
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML =
+        '<div class="modal" style="max-width:480px">' +
+            '<h3>编辑商品</h3>' +
+            '<div class="modal-body">' +
+                '<div class="info-row"><label>条码:</label><input type="text" id="fbPdBarcode" maxlength="30" value="' + escapeHtml(barcode) + '"></div>' +
+                '<div class="info-row"><label>编码:</label><input type="text" id="fbPdCode" maxlength="50" value="' + escapeHtml(code) + '"></div>' +
+                '<div class="info-row"><label>名称:</label><input type="text" id="fbPdName" maxlength="100" value="' + escapeHtml(name) + '"></div>' +
+                '<div class="info-row"><label>部门:</label><input type="text" id="fbPdDept" maxlength="50" value="' + escapeHtml(dept) + '"></div>' +
+                '<div class="hint" style="margin-top:8px">保存后直接写入商品库（' + escapeHtml(store === 'products-s' ? 'products-s 散称' : 'products') + '），反馈记录不变。</div>' +
+            '</div>' +
+            '<div class="modal-footer">' +
+                '<button class="btn-modal btn-cancel" id="fbPdCancel">取消</button>' +
+                '<button class="btn-modal btn-confirm" id="fbPdSave">保存</button>' +
+                '<button class="btn-modal btn-confirm" id="fbPdSaveFix">保存并标记为已修复</button>' +
+            '</div>' +
+        '</div>';
+
+    function close() { overlay.remove(); }
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+    document.body.appendChild(overlay);
+    overlay.querySelector('#fbPdCancel').addEventListener('click', close);
+
+    const nameInput = overlay.querySelector('#fbPdName');
+    if (nameInput) nameInput.focus();
+
+    const doSave = function (btn, markFixed) {
+        const body = {
+            barcode: overlay.querySelector('#fbPdBarcode').value.trim(),
+            code: overlay.querySelector('#fbPdCode').value.trim(),
+            name: overlay.querySelector('#fbPdName').value.trim(),
+            deptName: overlay.querySelector('#fbPdDept').value.trim()
+        };
+        if (!body.barcode || !body.code || !body.name) {
+            showToast('条码 / 编码 / 名称不能为空', 'error');
+            return;
+        }
+        btn.disabled = true;
+        apiFetch('/' + store + '/' + encodeURIComponent(barcode), { method: 'PUT', auth: true, body: body })
+            .then(r => r.json())
+            .then(d => {
+                if (!d || !d.success) throw new Error((d && (d.message || d.reason)) || '保存失败');
+                if (!markFixed) return null;
+                return apiFetch('/barcode-feedback/' + rec.id, { method: 'POST', auth: true, body: { action: 'fixed' } })
+                    .then(r2 => r2.json())
+                    .then(d2 => {
+                        if (!d2 || !d2.success) throw new Error((d2 && d2.message) || '标记已修复失败');
+                    });
+            })
+            .then(() => {
+                showToast(markFixed ? '商品已更新，并标记为已修复' : '商品已更新', 'success');
+                close();
+                loadBarcodeFeedback();
+                if (store === state.store) loadList();
+            })
+            .catch(e => {
+                btn.disabled = false;
+                showToast('保存失败：' + ((e && e.message) || '未知错误'), 'error');
+            });
+    };
+    overlay.querySelector('#fbPdSave').addEventListener('click', function () { doSave(this, false); });
+    overlay.querySelector('#fbPdSaveFix').addEventListener('click', function () { doSave(this, true); });
+}
+
 // ====== 劳动能力修改记录 ======
 function loadLabourLogs() {
     if (!dom.labourLogBody) return;
@@ -1521,6 +1840,57 @@ function renderLabourLogs(list, totalPages) {
             '<td>' + countText + '</td>' +
             '<td>' + detail + '</td>' +
             '<td>' + escapeHtml(r.operator || '-') + '</td>' +
+            '</tr>';
+    }).join('');
+}
+
+// ====== 班组状态修改记录 ======
+function loadStaffLogs() {
+    if (!dom.staffLogBody) return;
+    dom.staffLogBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载中...</td></tr>';
+    const query = '?page=' + state.staffLogPage + '&pageSize=' + state.staffLogPageSize +
+        '&keyword=' + encodeURIComponent(state.staffLogKeyword);
+    apiFetch('/staff/logs' + query, { auth: true })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) throw data;
+            state.staffLogTotal = data.total || 0;
+            renderStaffLogs(data.data || [], data.totalPages || 1);
+        })
+        .catch(err => {
+            dom.staffLogBody.innerHTML = '<tr><td colspan="6" class="empty-tip">加载失败</td></tr>';
+            showToast('加载班组状态修改记录失败: ' + (err.message || '未知错误'), 'error');
+        });
+}
+
+function renderStaffLogs(list, totalPages) {
+    const maxPage = Math.max(1, totalPages);
+    if (state.staffLogPage > maxPage) state.staffLogPage = maxPage;
+    if (dom.staffLogPageInfo) dom.staffLogPageInfo.textContent = state.staffLogPage + '/' + maxPage + ' (共' + state.staffLogTotal + '条)';
+    if (dom.staffLogPrevBtn) dom.staffLogPrevBtn.disabled = state.staffLogPage <= 1;
+    if (dom.staffLogNextBtn) dom.staffLogNextBtn.disabled = state.staffLogPage >= maxPage;
+
+    if (!list.length) {
+        dom.staffLogBody.innerHTML = '<tr><td colspan="6" class="empty-tip">' +
+            (state.staffLogKeyword ? '没有匹配的修改记录' : '暂无修改记录') + '</td></tr>';
+        return;
+    }
+    dom.staffLogBody.innerHTML = list.map(r => {
+        const fromText = r.fromText || r.fromStatus || '未知';
+        const toText = r.toText || r.toStatus || '未知';
+        const toRest = r.toStatus === 'not_working' || toText === '小休';
+        const toCls = toRest ? 'staff-log-to-rest' : 'staff-log-to-work';
+        return '<tr>' +
+            '<td>' + escapeHtml(formatIsoTime(r.time)) + '</td>' +
+            '<td>' + escapeHtml(r.personName || '-') + '</td>' +
+            '<td class="staff-log-uid" title="' + escapeHtml(r.userId || '') + '">' + escapeHtml(r.userId || '-') + '</td>' +
+            '<td>' +
+                '<span class="staff-log-from">' + escapeHtml(fromText) + '</span>' +
+                '<span class="staff-log-arrow"> → </span>' +
+                '<span class="staff-log-to ' + toCls + '">' + escapeHtml(toText) + '</span>' +
+            '</td>' +
+            '<td>' + escapeHtml(r.operator || '-') + '</td>' +
+            '<td>' + escapeHtml(r.ip || '-') + '</td>' +
             '</tr>';
     }).join('');
 }
@@ -1958,17 +2328,39 @@ function loadFeatureSettings() {
         dom.featureReplenishQuery.checked = flags.replenishQuery !== false;
         if (dom.featureMoveQuery) dom.featureMoveQuery.checked = flags.moveQuery !== false;
         if (dom.featureFlowQuery) dom.featureFlowQuery.checked = flags.flowQuery !== false;
+        if (dom.featureBackupQuery) dom.featureBackupQuery.checked = flags.backupQuery !== false;
+        if (dom.featureFlowMoveJump) dom.featureFlowMoveJump.checked = flags.flowMoveJump !== false;
         if (dom.featureLabourQuery) dom.featureLabourQuery.checked = flags.labourQuery !== false;
+        if (dom.featureStaffQuery) dom.featureStaffQuery.checked = flags.staffQuery !== false;
+        if (dom.featureStaffIndicators) dom.featureStaffIndicators.checked = flags.staffIndicators === true;
+        if (dom.featureStaffResources) dom.featureStaffResources.checked = flags.staffResources === true;
         if (dom.featureStatus) {
             dom.featureStatus.textContent = '当前：库存查询' + (flags.stockQuery !== false ? '开启' : '关闭') +
                 '，补货查询' + (flags.replenishQuery !== false ? '开启' : '关闭') +
                 '，移库查询' + (flags.moveQuery !== false ? '开启' : '关闭') +
                 '，流水查询' + (flags.flowQuery !== false ? '开启' : '关闭') +
-                '，劳动能力' + (flags.labourQuery !== false ? '开启' : '关闭');
+                '，后备任务' + (flags.backupQuery !== false ? '开启' : '关闭') +
+                '，同档口移库跳转' + (flags.flowMoveJump !== false ? '开启' : '关闭') +
+                '，劳动能力' + (flags.labourQuery !== false ? '开启' : '关闭') +
+                '，班组状态' + (flags.staffQuery !== false ? '开启' : '关闭') +
+                '（指标接口' + (flags.staffIndicators === true ? '开' : '关') +
+                '，资源接口' + (flags.staffResources === true ? '开' : '关') + '）';
         }
     }).catch(() => {
         if (dom.featureStatus) dom.featureStatus.textContent = '开关状态加载失败';
     });
+}
+
+// 功能开关变化后通知主页：按钮显示立即跟随（不必刷新页面）
+function notifyFeaturesChanged() {
+    try {
+        if (typeof BroadcastChannel === 'function') {
+            const ch = new BroadcastChannel('hep-features');
+            ch.postMessage({ type: 'features-updated', at: Date.now() });
+            if (ch.close) ch.close();
+        }
+    } catch (e) { /* 忽略 */ }
+    try { localStorage.setItem('hep-features-rev', String(Date.now())); } catch (e) { /* 忽略 */ }
 }
 
 function saveFeatureSettings() {
@@ -1977,7 +2369,12 @@ function saveFeatureSettings() {
         replenishQuery: !!(dom.featureReplenishQuery && dom.featureReplenishQuery.checked),
         moveQuery: !!(dom.featureMoveQuery && dom.featureMoveQuery.checked),
         flowQuery: !!(dom.featureFlowQuery && dom.featureFlowQuery.checked),
-        labourQuery: !!(dom.featureLabourQuery && dom.featureLabourQuery.checked)
+        backupQuery: !!(dom.featureBackupQuery && dom.featureBackupQuery.checked),
+        flowMoveJump: !!(dom.featureFlowMoveJump && dom.featureFlowMoveJump.checked),
+        labourQuery: !!(dom.featureLabourQuery && dom.featureLabourQuery.checked),
+        staffQuery: !!(dom.featureStaffQuery && dom.featureStaffQuery.checked),
+        staffIndicators: !!(dom.featureStaffIndicators && dom.featureStaffIndicators.checked),
+        staffResources: !!(dom.featureStaffResources && dom.featureStaffResources.checked)
     };
     if (dom.featureSaveBtn) dom.featureSaveBtn.disabled = true;
     apiFetch('/features', { method: 'PUT', body, auth: true })
@@ -1985,6 +2382,7 @@ function saveFeatureSettings() {
         .then(data => {
             if (!data.success) throw new Error(data.message || '保存失败');
             loadFeatureSettings();
+            notifyFeaturesChanged();
             showToast('功能开关已保存', 'success');
         })
         .catch(err => {

@@ -805,6 +805,8 @@ input[type="text"]:focus { border-color: #6a79f5; }
 .rp-query-btn:hover { opacity: 0.9; }
 .rp-query-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
+
+
 .replenish-result {
     font-size: 12px;
     color: var(--text-main);
@@ -965,6 +967,11 @@ input[type="text"]:focus { border-color: #6a79f5; }
     transition: opacity 0.2s;
 }
 .barcode-source-btn:hover { opacity: 0.9; }
+/* 「无法扫码」反馈按钮：与来源切换同款，但用警示色区分 */
+.barcode-feedback-btn {
+    background: linear-gradient(135deg, #ff7875, #ff4d4f);
+}
+
 
 /* --- 历史记录区域 --- */
 .history-section {
@@ -2348,3 +2355,98 @@ body.modal-open {
     #qrcodeArea { max-width: 120px; }
 
 }
+
+
+/* ====== 首页「拣货信息统计条」：整条可点击，跳批次单状态监控 ====== */
+#pickStatsLine {
+    cursor: pointer;
+    border-radius: 6px;
+    transition: opacity .15s ease, background-color .15s ease;
+}
+
+#pickStatsLine:hover { opacity: .86; }
+
+#pickStatsLine:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, .55);
+    outline-offset: 2px;
+}
+
+#pickStatsLine .pick-stats-go {
+    margin-left: 6px;
+    font-size: 11px;
+    opacity: .55;
+    white-space: nowrap;
+}
+
+#pickStatsLine:hover .pick-stats-go { opacity: .9; }
+
+#pickStatsLine:hover .pick-stats-go { text-decoration: underline; }
+
+/* ⟳ 立即刷新按钮：只刷新，不跳转 */
+#pickStatsLine .pick-stats-refresh {
+    margin-left: 4px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.3;
+    cursor: pointer;
+    opacity: .6;
+    transition: opacity .15s ease, background-color .15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#pickStatsLine .pick-stats-refresh:hover { opacity: 1; background: rgba(255, 255, 255, .14); }
+#pickStatsLine .pick-stats-refresh:focus-visible { outline: 2px solid rgba(255, 255, 255, .55); outline-offset: 1px; }
+
+#pickStatsLine .pick-stats-refresh.is-spinning { animation: pickStatsSpin .7s ease-in-out; }
+
+@keyframes pickStatsSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+
+/* 流水「操作」列：同档口移库做成可点链接 */
+.flow-move-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary-color, #15b1fe);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.flow-move-link:hover { opacity: .75; }
+
+/* 移库查询：预填库位在移出侧无记录时的「按移入再查」提示（等 5 秒防上游风控） */
+.move-retry {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--text-muted, #8c93a1);
+}
+.move-retry-tip { color: inherit; }
+.move-retry-only { justify-content: center; color: var(--text-muted, #8c93a1); }
+.move-retry-btn {
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid rgba(78, 126, 245, 0.5);
+    border-radius: 6px;
+    background: #fff;
+    color: #2f6fed;
+    font-size: 12px;
+    cursor: pointer;
+}
+.move-retry-btn:hover:not(:disabled) { background: #eef3ff; }
+.move-retry-btn:disabled { border-color: #e5e8ee; color: #a0a6b2; background: #f7f8fa; cursor: not-allowed; }

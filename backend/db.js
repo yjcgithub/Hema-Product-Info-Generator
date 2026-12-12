@@ -11,7 +11,9 @@
 const path = require('path');
 const Database = require('better-sqlite3');
 
-const DB_FILE = path.join(__dirname, process.env.DB_FILE || 'data.db');
+// DB_FILE 支持绝对路径（便于备份/多实例），相对路径仍按本目录解析
+const envDbFile = process.env.DB_FILE || 'data.db';
+const DB_FILE = path.isAbsolute(envDbFile) ? envDbFile : path.join(__dirname, envDbFile);
 
 const db = new Database(DB_FILE);
 // WAL：读写并发更好、写入不易阻塞；NORMAL：兼顾安全与性能（崩溃最多丢失最后一个事务）
@@ -131,6 +133,23 @@ CREATE TABLE IF NOT EXISTS labour_logs (
 CREATE INDEX IF NOT EXISTS idx_labour_logs_labor ON labour_logs(labor_id, id);
 CREATE INDEX IF NOT EXISTS idx_labour_logs_time ON labour_logs(time);
 
+-- 班组状态修改记录（每次手动修改工作状态成功一条；from/to 同时保存状态码与中文文案）
+-- user_id 为 groupCompanyUserId；operator 为授权设备识别码/备注，管理员记 admin
+CREATE TABLE IF NOT EXISTS staff_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  time        TEXT NOT NULL,
+  user_id     TEXT NOT NULL DEFAULT '',
+  person_name TEXT NOT NULL DEFAULT '',
+  from_status TEXT NOT NULL DEFAULT '',
+  from_text   TEXT NOT NULL DEFAULT '',
+  to_status   TEXT NOT NULL DEFAULT '',
+  to_text     TEXT NOT NULL DEFAULT '',
+  operator    TEXT NOT NULL DEFAULT '',
+  ip          TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_staff_logs_user ON staff_logs(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_staff_logs_time ON staff_logs(time);
+
 -- 库存 / 补货 / 移库 / 流水查询明细（id 越大越新；最多保留 5000 条）
 -- type: stock=库存查询 | replenish=补货查询 | move=移库查询 | flow=流水查询
 CREATE TABLE IF NOT EXISTS query_logs (
@@ -149,13 +168,27 @@ CREATE TABLE IF NOT EXISTS query_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_query_logs_type_id ON query_logs(type, id);
 
--- 批次单历史（后端每次定时拉取时，把从实时列表消失的批次归档；data 为整条批次快照 JSON）
-CREATE TABLE IF NOT EXISTS batch_history (
-  batch_order_no TEXT PRIMARY KEY,
-  data           TEXT NOT NULL,
-  archived_at    INTEGER NOT NULL DEFAULT 0
+-- 扫码失败反馈（条码生成页点「无法扫码」提交；管理端可编辑 / 从 UMS 重取）
+-- status: new=待处理 | fixed=已修复 | ignored=已忽略
+CREATE TABLE IF NOT EXISTS barcode_feedback (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at    INTEGER NOT NULL,
+  input         TEXT NOT NULL DEFAULT '',
+  barcode       TEXT NOT NULL DEFAULT '',
+  product_code  TEXT NOT NULL DEFAULT '',
+  product_name  TEXT NOT NULL DEFAULT '',
+  dept_name     TEXT NOT NULL DEFAULT '',
+  note          TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'new',
+  resolution    TEXT NOT NULL DEFAULT '',
+  resolved_at   INTEGER,
+  device_id     TEXT NOT NULL DEFAULT '',
+  ip            TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_batch_history_time ON batch_history(archived_at);
+CREATE INDEX IF NOT EXISTS idx_barcode_feedback_status ON barcode_feedback(status, id DESC);
+
+-- 批次单历史已迁到独立库 history.db（见 history-db.js）：
+--   历史归档量大、保留期独立，放在主库里会把 data.db 撑大，也不方便单独备份/清理
 `);
 
 // 迁移：老库的 products 表补 deptName 列（SQLite 的 ADD COLUMN 无 IF NOT EXISTS，先探测）
@@ -178,6 +211,40 @@ CREATE INDEX IF NOT EXISTS idx_batch_history_time ON batch_history(archived_at);
     db.exec("ALTER TABLE query_logs ADD COLUMN device_remark TEXT NOT NULL DEFAULT ''");
     console.log('[db] query_logs 表已新增 device_remark 列');
   }
+}
+
+// 迁移：barcode_feedback 表补 reason 列（task=过不了任务 | other=其他）
+{
+  const cols = db.pragma('table_info(barcode_feedback)').map(c => c.name);
+  if (cols.length && !cols.includes('reason')) {
+    db.exec("ALTER TABLE barcode_feedback ADD COLUMN reason TEXT NOT NULL DEFAULT ''");
+    console.log('[db] barcode_feedback 表已新增 reason 列');
+  }
+}
+
+// 迁移：barcode_feedback 表补 dup_count 列（同一输入+条码重复提交合并计数）
+{
+  const cols = db.pragma('table_info(barcode_feedback)').map(c => c.name);
+  if (cols.length && !cols.includes('dup_count')) {
+    db.exec('ALTER TABLE barcode_feedback ADD COLUMN dup_count INTEGER NOT NULL DEFAULT 1');
+    console.log('[db] barcode_feedback 表已新增 dup_count 列');
+  }
+}
+
+// 合并历史重复：同 input+barcode 且都处于「待处理」的，只保留最新一条并累加 dup_count
+{
+  try {
+    const groups = db.prepare("SELECT input, barcode, COUNT(*) c FROM barcode_feedback WHERE status='new' GROUP BY input, barcode HAVING c > 1").all();
+    groups.forEach(function (g) {
+      const rows = db.prepare("SELECT id, dup_count FROM barcode_feedback WHERE status='new' AND input=? AND barcode=? ORDER BY id ASC").all(g.input, g.barcode);
+      if (rows.length < 2) return;
+      const keep = rows[rows.length - 1];
+      const total = rows.reduce(function (a, r) { return a + (Number(r.dup_count) || 1); }, 0);
+      db.prepare('UPDATE barcode_feedback SET dup_count=? WHERE id=?').run(total, keep.id);
+      rows.slice(0, -1).forEach(function (r) { db.prepare('DELETE FROM barcode_feedback WHERE id=?').run(r.id); });
+    });
+    if (groups.length) console.log('[db] 已合并重复反馈 ' + groups.length + ' 组');
+  } catch (e) { console.log('[db] 合并重复反馈失败：' + e.message); }
 }
 
 // 迁移：老库的 labour_logs 表补 level_changes 列（等级能力变更明细）

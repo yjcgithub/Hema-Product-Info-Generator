@@ -47,13 +47,31 @@
             </header>
             <div class="filter-row">
                 <input type="text" id="keywordInput" class="filter-input" placeholder="批次/波次单号" autocomplete="off">
-                <input type="text" id="pickerInput" class="filter-input filter-picker" placeholder="拣货人员" autocomplete="off">
-                <input type="text" id="tunnelInput" class="filter-input filter-tunnel" placeholder="对应滑道" autocomplete="off" style="display:none;">
+                <input type="text" id="pickerInput" class="filter-input filter-picker" placeholder="拣货人员" title="支持中文姓名或拼音：首字母 yjc / 全拼 yangjiachen" autocomplete="off">
+                <input type="text" id="packerInput" class="filter-input filter-packer" placeholder="打包人员" title="支持中文姓名或拼音：首字母 yjc / 全拼 yangjiachen" autocomplete="off">
+                <input type="text" id="tunnelInput" class="filter-input filter-tunnel" placeholder="对应滑道" autocomplete="off">
+                <select id="mergeSelect" class="filter-input filter-merge" style="display:none;" title="按合流情况筛选历史批次">
+                    <option value="">合流情况：全部</option>
+                    <option value="back">纯后场</option>
+                    <option value="hang">合流</option>
+                    <option value="front">纯前场</option>
+                </select>
                 <span class="filter-label">批次作业时长 &gt;</span>
                 <input type="number" id="durationInput" class="filter-input filter-number" placeholder="请输入整数" min="0" autocomplete="off">
                 <span class="filter-label">分钟</span>
                 <button type="button" id="searchBtn" class="btn btn-outline">查询</button>
                 <span id="queryStatus" class="status"></span>
+            </div>
+            <div class="filter-row sku-row">
+                <span class="filter-label">按商品查批次</span>
+                <span class="sku-input-wrap">
+                    <input type="text" id="skuInput" class="filter-input filter-sku" placeholder="商品编码/名称，如 137548002 / 食用冰杯" autocomplete="off" title="支持商品编码、名称或条码：查 UMS 商品库匹配后，按批次汇总">
+                    <div id="skuSuggest" class="sku-suggest" style="display:none;"></div>
+                </span>
+                <select id="skuDay" class="filter-input filter-range" title="归档日期：商品查询按这一天查（今天/昨天/前天，保留 3 天）"></select>
+                <button type="button" id="skuSearchBtn" class="btn btn-outline">查批次</button>
+                <span id="skuStatus" class="status"></span>
+                <span id="skuChip" class="sku-chip" style="display:none;"></span>
             </div>
             <div class="status-tabs" id="statusTabs"></div>
             <div class="stat-row">
@@ -69,7 +87,14 @@
                 </table>
             </div>
             <div class="pager" id="historyPager" style="display:none;">
+                <span class="pager-day">
+                    <span class="pager-label">归档日期</span>
+                    <select id="historyDay" class="pager-select"></select>
+                </span>
                 <span class="pager-info" id="pagerInfo"></span>
+                <button type="button" id="historyBackfillBtn" class="pager-btn" style="display:none;"
+                        title="从批次单接口补全历史批次缺失的打包人（队列每 1~2 分钟补一条）">补全数据</button>
+                <span class="pager-info" id="backfillState" style="display:none;"></span>
                 <button type="button" id="pagerPrev" class="pager-btn">上一页</button>
                 <button type="button" id="pagerNext" class="pager-btn">下一页</button>
                 <span class="pager-label">每页</span>
@@ -82,6 +107,82 @@
             </div>
         </section>
     </main>
+</div>
+
+<!-- 按商品查批次 结果 -->
+<div class="modal" id="skuModal" style="display:none;">
+    <div class="modal-mask" id="skuMask"></div>
+    <div class="modal-panel sku-panel">
+        <div class="modal-header">
+            <span id="skuModalTitle">按商品查批次</span>
+            <button type="button" id="skuCloseBtn" class="modal-close" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body" id="skuBody"></div>
+        <div class="sku-actions">
+            <button type="button" id="skuApplyBtn" class="btn">只看命中的批次</button>
+            <button type="button" id="skuClearBtn" class="btn btn-outline">清除商品筛选</button>
+        </div>
+    </div>
+</div>
+
+<!-- 历史批次补全（页内弹窗） -->
+<div class="modal" id="backfillModal" style="display:none;">
+    <div class="modal-mask" id="backfillMask"></div>
+    <div class="modal-panel backfill-panel">
+        <div class="modal-header">
+            <span>历史批次补全</span>
+            <span class="backfill-sub">数据源：UMS 打包单接口（listB2cBatchOrder）· 队列每 1~2 分钟补一条 · 纯后场批次直接用拣货人当打包人 · 只补空字段，不改最后状态 / 归档时间</span>
+            <button type="button" id="backfillCloseBtn" class="modal-close" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body backfill-body">
+            <div class="bf-stats">
+                <div class="bf-stat"><div class="k">未补全</div><div class="v warn" id="bfPending">–</div></div>
+                <div class="bf-stat"><div class="k">已补全</div><div class="v ok" id="bfFilled">–</div></div>
+                <div class="bf-stat"><div class="k">归档总数</div><div class="v" id="bfTotal">–</div></div>
+            </div>
+            <div class="bf-progress">
+                <div class="bf-bar"><i id="bfBarFill"></i></div>
+                <div class="bf-bar-meta">
+                    <span id="bfBarText">—</span>
+                    <span id="bfQueueText"></span>
+                </div>
+            </div>
+            <div class="bf-toolbar">
+                <button type="button" class="btn" id="bfToggleBtn">开始补全</button>
+                <button type="button" class="btn btn-outline" id="bfOnceBtn">立即补一条</button>
+                <button type="button" class="btn btn-outline" id="bfReloadBtn">刷新</button>
+                <span class="bf-tabs">
+                    <button type="button" class="bf-tab on" data-bf-kind="pending" id="bfTabPending">待补全</button>
+                    <button type="button" class="bf-tab" data-bf-kind="filled" id="bfTabFilled">已补全</button>
+                </span>
+                <span class="bf-last" id="bfLastResult"></span>
+            </div>
+            <div class="bf-table-wrap">
+                <table class="bf-table">
+                    <thead>
+                        <tr>
+                            <th>批次单号</th>
+                            <th>波次单号</th>
+                            <th>最后状态</th>
+                            <th>归档时间</th>
+                            <th>打包人</th>
+                            <th>尝试</th>
+                            <th>最近结果</th>
+                            <th>最近尝试</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bfRowsBody">
+                        <tr><td class="bf-empty" colspan="8">加载中…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="bf-pager">
+                <span id="bfPageInfo"></span>
+                <button type="button" class="pager-btn" id="bfPrevBtn">上一页</button>
+                <button type="button" class="pager-btn" id="bfNextBtn">下一页</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- 批次单拣货明细 -->
@@ -103,6 +204,7 @@
     </div>
 </div>
 
+<script src="libs/JsBarcode.all.min.js"></script>
 <script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
 <script>document.write('<script src="batch.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
 </body>

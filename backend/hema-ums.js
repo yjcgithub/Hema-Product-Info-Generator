@@ -22,6 +22,8 @@ const ITEM_FIXED_PARAMS = [
 // 条码补全接口（旧 UMS）：新门户接口不返回条码，缺失时按 skuCode 回查一次
 const BARCODE_URL = process.env.UMS_BARCODE_URL || 'https://ums.hemaos.com/base/itemManager/querySearchItemWithCargoOwner.json';
 // 补货单查询接口（shop 子系统）：POST JSON，需把 cookie 里的 X-XSRF-TOKEN 同时放进 xsrf-token 头
+// B2C 批次单查询（打包单接口）：用于历史批次补全打包人 / 滑道
+const B2C_BATCH_URL = process.env.UMS_B2C_BATCH_URL || 'https://ums.hemaos.com/out/b2cBatchOrderManager/listB2cBatchOrder.json';
 const REPLENISH_URL = process.env.UMS_REPLENISH_URL || 'https://shop.hemaos.com/replenish/listPageOfPost';
 const REPLENISH_ORIGIN = process.env.UMS_REPLENISH_ORIGIN || 'https://portalpro.hemaos.com';
 const REPLENISH_STATUS_DEFAULT = ['100', '300', '900'];
@@ -517,6 +519,72 @@ function cookieValue(cookie, key) {
  * @param {{skuCode?:string, from?:string, to?:string, statusList?:string[], taskStatus?:string, pageSize?:number, pageIndex?:number}} opts
  * @returns {Promise<{ok:boolean, items?:Array, total?:number, reason?:string, message?:string}>}
  */
+/**
+ * 按批次单号查 B2C 批次单（打包单接口）：补齐历史批次缺的打包人 / 滑道
+ * @param {string} code 批次单号（externalBatchCode）
+ * @param {{day?:string}} opts day=东八区 YYYY-MM-DD（按该天查；不传则用今天）
+ * @returns {Promise<{ok:boolean, found?:boolean, item?:object, message?:string, reason?:string}>}
+ */
+async function queryB2cBatchOrder(code, opts) {
+  const no = String(code == null ? '' : code).trim();
+  if (!no) return { ok: false, reason: 'invalid', message: '缺少批次单号' };
+  const day = String((opts && opts.day) || '').trim() ||
+    new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const url = B2C_BATCH_URL +
+    '?externalBatchCode=' + encodeURIComponent(no) +
+    '&batchProperty=&batchStatus=&index=0&num=50' +
+    '&startDate=' + encodeURIComponent(day + ' 00:00:00').replace(/%20/g, '+') +
+    '&endDate=' + encodeURIComponent(day + ' 23:59:59').replace(/%20/g, '+');
+
+  return withCookieFallback(getCookies, async (cookie) => {
+    let res;
+    try {
+      res = await fetchWithTimeout(url, {
+        headers: {
+          'Cookie': cookie,
+          'User-Agent': UA,
+          'Accept': 'application/json, text/plain, */*',
+          'Referer': 'https://ums.hemaos.com/'
+        }
+      });
+    } catch (err) {
+      return { done: false, reason: 'upstream', message: '请求打包单接口失败：' + err.message };
+    }
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      cachedCookies = null;
+      return { done: false, reason: 'auth', message: 'UMS 打包单接口返回非 JSON（登录态可能已失效）' };
+    }
+    const list = (data && data.info && Array.isArray(data.info.list)) ? data.info.list : [];
+    const hit = list.find(function (x) { return String(x && x.externalBatchCode) === no; });
+    if (!hit) {
+      return { done: true, result: { ok: true, found: false, message: '打包单接口没有该批次（当天 ' + day + '）' } };
+    }
+    return {
+      done: true,
+      result: {
+        ok: true,
+        found: true,
+        item: {
+          batchOrderNo: no,
+          operatorName: String(hit.operatorName || ''),   // 打包人
+          slideway: hit.slideway == null ? '' : String(hit.slideway),
+          batchStatusText: String(hit.batchStatusText || ''),
+          startPackingDate: String(hit.startPackingDate || ''),
+          endPackingDate: String(hit.endPackingDate || ''),
+          containerCodes: Array.isArray(hit.containerCodes) ? hit.containerCodes : [],
+          waveCode: String(hit.waveCode || ''),
+          childOrderQuanity: hit.childOrderQuanity == null ? null : Number(hit.childOrderQuanity),
+          day: day
+        }
+      }
+    };
+  });
+}
+
 async function queryReplenish(opts) {
   const options = opts || {};
   const skuCode = String(options.skuCode == null ? '' : options.skuCode).trim();
@@ -843,5 +911,5 @@ async function queryFlowRecords(opts) {
   });
 }
 
-module.exports = { queryItem, searchItems, queryStock, queryReplenish, queryMoveRecords, queryFlowRecords, getDeptNameByCode };
+module.exports = { queryItem, searchItems, queryStock, queryReplenish, queryB2cBatchOrder, queryMoveRecords, queryFlowRecords, getDeptNameByCode };
 

@@ -29,6 +29,15 @@
         </div>
     </header>
 
+    <!-- 页签：劳动能力 / 班组状态（班组状态由「功能开关」控制显示） -->
+    <div class="page-tabs" id="pageTabs">
+        <button type="button" class="page-tab active" data-tab="labour">劳动能力</button>
+        <button type="button" class="page-tab" data-tab="staff" id="staffTab" style="display:none;">班组状态</button>
+    </div>
+
+    <!-- 劳动能力（原有内容） -->
+    <div class="tab-pane" id="labourPane">
+
     <!-- 本机授权卡片 -->
     <section id="authCard" class="card auth-card" style="display:none;">
         <h2>本机授权</h2>
@@ -180,9 +189,16 @@
 
         <div class="modal-actions">
             <button type="button" id="groupCloseBtn" class="btn btn-outline">关闭</button>
-        </div>
+    </div><!-- /labourPane -->
     </div>
 </div>
+
+
+    <!-- 班组状态（独立页面嵌入，自带授权与刷新） -->
+    <div class="tab-pane" id="staffPane" style="display:none;">
+        <iframe id="staffFrame" class="staff-frame" title="班组状态" src="about:blank" data-src="staff.html?embed=1"></iframe>
+    </div>
+</div><!-- /page -->
 
 <script>document.write('<script src="common.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>
 <script>document.write('<script src="labour.js?t=' + window.__APP_VERSION__ + '"><\/script>');</script>

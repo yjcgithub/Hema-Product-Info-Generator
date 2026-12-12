@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -10,7 +10,9 @@ const { createAuth } = require(path.join(__dirname, 'auth'));
 const { db, getMeta, setMeta } = require(path.join(__dirname, 'db'));
 const ums = require(path.join(__dirname, 'hema-ums'));
 const labour = require(path.join(__dirname, 'hema-labour'));
+const storehouse = require(path.join(__dirname, 'hema-storehouse'));
 const batch = require(path.join(__dirname, 'hema-batch'));
+const staff = require(path.join(__dirname, 'hema-staff'));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -108,8 +110,10 @@ const WATCHED_FILES = [
   'stats.js', 'stats.css',
   'labour.js', 'labour.css',
   'batch.js', 'batch.css',
+  'staff.js', 'staff.css',
+
   'index.html', 'tm.html',
-  'stats.html', 'zcode.html', 'labour.html', 'batch.html',
+  'stats.html', 'zcode.html', 'labour.html', 'batch.html', 'staff.html',
   'weight-barcode.html', 'time-barcode.html',
   'data-management.html', 'api-debug.html'
 ];
@@ -833,6 +837,159 @@ app.post('/api/stats/visitor', (req, res) => {
 });
 
 // 查询条码生成记录（需鉴权，支持分页与类型筛选 ?type=standard|weight|time|zcode）
+// ===== 扫码失败反馈（条码生成页提交 → 管理端处理）=====
+// 公开提交：同一 IP 3 秒 1 次；管理端可编辑 / 从 UMS 重取 / 标记修复
+const feedbackRateMap = new Map();
+app.post('/api/barcode-feedback', (req, res) => {
+  try {
+    const body = req.body || {};
+    const input = String(body.input || '').trim().slice(0, 200);
+    if (!input) return res.status(400).json({ success: false, message: '缺少条码内容' });
+    const ip = getClientIp(req) || '';
+    const now = Date.now();
+    const last = feedbackRateMap.get(ip) || 0;
+    if (now - last < 3000) return res.status(429).json({ success: false, message: '提交太频繁，请稍后再试' });
+    feedbackRateMap.set(ip, now);
+    if (feedbackRateMap.size > 500) {
+      for (const [k, t] of feedbackRateMap) if (now - t > 60000) feedbackRateMap.delete(k);
+    }
+    const barcode = String(body.barcode || '').trim().slice(0, 200);
+    const productCode = String(body.productCode || '').trim().slice(0, 100);
+    const productName = String(body.productName || '').trim().slice(0, 200);
+    const deptName = String(body.deptName || '').trim().slice(0, 100);
+    const note = String(body.note || '').trim().slice(0, 1000);
+    const reason = ['task', 'other'].includes(String(body.reason || '')) ? String(body.reason) : '';
+    const deviceId = String(req.headers['x-device-id'] || '').trim().slice(0, 100);
+
+    // 重复提交合并：同一 input + barcode 且仍「待处理」→ 更新那一条（次数 +1），不再新增
+    const dup = db.prepare("SELECT * FROM barcode_feedback WHERE status='new' AND input=? AND barcode=? ORDER BY id DESC LIMIT 1").get(input, barcode);
+    if (dup) {
+      db.prepare('UPDATE barcode_feedback SET created_at=?, product_code=?, product_name=?, dept_name=?, note=?, reason=?, dup_count=?, device_id=?, ip=? WHERE id=?')
+        .run(
+          now,
+          productCode || dup.product_code,
+          productName || dup.product_name,
+          deptName || dup.dept_name,
+          note || dup.note,
+          reason || dup.reason,
+          (Number(dup.dup_count) || 1) + 1,
+          deviceId || dup.device_id,
+          ip,
+          dup.id
+        );
+      return res.json({ success: true, id: dup.id, merged: true, dupCount: (Number(dup.dup_count) || 1) + 1 });
+    }
+
+    const info = db.prepare(
+      'INSERT INTO barcode_feedback (created_at, input, barcode, product_code, product_name, dept_name, note, reason, status, device_id, ip) ' +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)"
+    ).run(now, input, barcode, productCode, productName, deptName, note, reason, deviceId, ip);
+    res.json({ success: true, id: info.lastInsertRowid });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '提交失败：' + err.message });
+  }
+});
+
+// 管理端列表
+app.get('/api/barcode-feedback', requireAdmin, (req, res) => {
+  try {
+    const status = ['new', 'fixed', 'ignored'].includes(String(req.query.status || '')) ? String(req.query.status) : '';
+    const keyword = String(req.query.keyword || '').trim();
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+    const where = [];
+    const args = [];
+    if (status) { where.push('status = ?'); args.push(status); }
+    if (keyword) {
+      where.push('(input LIKE ? OR barcode LIKE ? OR product_code LIKE ? OR product_name LIKE ? OR note LIKE ?)');
+      const q = '%' + keyword + '%';
+      args.push(q, q, q, q, q);
+    }
+    const w = where.length ? ' WHERE ' + where.join(' AND ') : '';
+    const total = db.prepare('SELECT COUNT(*) c FROM barcode_feedback' + w).get(...args).c;
+    const items = db.prepare('SELECT * FROM barcode_feedback' + w + ' ORDER BY id DESC LIMIT ? OFFSET ?')
+      .all(...args, pageSize, (page - 1) * pageSize);
+    const counts = { all: 0, new: 0, fixed: 0, ignored: 0 };
+    db.prepare('SELECT status, COUNT(*) c FROM barcode_feedback GROUP BY status').all().forEach(function (r) {
+      counts[r.status] = r.c;
+      counts.all += r.c;
+    });
+    res.json({ success: true, total: total, page: page, pages: Math.max(1, Math.ceil(total / pageSize)), items: items, counts: counts });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取失败：' + err.message });
+  }
+});
+
+// 管理端操作：update=编辑 | refetch=从 UMS 重取 | fixed/ignored/reopen=改状态
+app.post('/api/barcode-feedback/:id', requireAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ success: false, message: '记录 ID 无效' });
+    const row = db.prepare('SELECT * FROM barcode_feedback WHERE id = ?').get(id);
+    if (!row) return res.status(404).json({ success: false, message: '记录不存在' });
+    const body = req.body || {};
+    const action = String(body.action || '').toLowerCase();
+
+    if (action === 'update') {
+      const str = function (v, max) { return String(v == null ? '' : v).trim().slice(0, max || 200); };
+      const status = ['new', 'fixed', 'ignored'].includes(String(body.status || '')) ? String(body.status) : row.status;
+      const reason = ['task', 'other', ''].includes(String(body.reason || '')) ? String(body.reason || '') : row.reason;
+      db.prepare('UPDATE barcode_feedback SET input=?, barcode=?, product_code=?, product_name=?, dept_name=?, note=?, reason=?, status=?, resolved_at=? WHERE id=?')
+        .run(
+          str(body.input, 200),
+          str(body.barcode, 200),
+          str(body.productCode, 100),
+          str(body.productName, 200),
+          str(body.deptName, 100),
+          str(body.note, 1000),
+          reason,
+          status,
+          status === 'new' ? null : (row.resolved_at || Date.now()),
+          id
+        );
+      return res.json({ success: true, item: db.prepare('SELECT * FROM barcode_feedback WHERE id=?').get(id) });
+    }
+
+    if (action === 'refetch') {
+      const key = String(row.input || row.barcode || row.product_code || '').trim();
+      if (!key) return res.json({ success: false, message: '没有可查询的条码/编码' });
+      const r = await ums.queryItem(key);
+      if (!r.ok || !r.item) return res.json({ success: false, message: r.message || 'UMS 未查到该商品' });
+      const it = r.item;
+      const resolution = 'UMS 重取 ' + new Date().toLocaleString('zh-CN', { hour12: false }) +
+        '：编码 ' + (it.code || '-') + ' / 条码 ' + (it.barcode || '-') + ' / ' + (it.name || '-');
+      db.prepare("UPDATE barcode_feedback SET barcode=?, product_code=?, product_name=?, dept_name=?, resolution=?, status='fixed', resolved_at=? WHERE id=?")
+        .run(
+          String(it.barcode || row.barcode || '').slice(0, 200),
+          String(it.code || row.product_code || '').slice(0, 100),
+          String(it.name || row.product_name || '').slice(0, 200),
+          String(it.deptName || row.dept_name || '').slice(0, 100),
+          resolution, Date.now(), id
+        );
+      return res.json({ success: true, item: db.prepare('SELECT * FROM barcode_feedback WHERE id=?').get(id) });
+    }
+
+    const st = action === 'fixed' ? 'fixed' : (action === 'ignored' ? 'ignored' : (action === 'reopen' ? 'new' : ''));
+    if (!st) return res.json({ success: false, message: '未知操作' });
+    db.prepare('UPDATE barcode_feedback SET status=?, resolved_at=? WHERE id=?')
+      .run(st, st === 'new' ? null : Date.now(), id);
+    res.json({ success: true, item: db.prepare('SELECT * FROM barcode_feedback WHERE id=?').get(id) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '操作失败：' + err.message });
+  }
+});
+
+// 管理端删除
+app.delete('/api/barcode-feedback/:id', requireAdmin, (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    db.prepare('DELETE FROM barcode_feedback WHERE id=?').run(id);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '删除失败：' + err.message });
+  }
+});
+
 app.get('/api/stats/barcode-records', requireAdmin, (req, res) => {
   const page = req.query.page;
   const pageSize = req.query.pageSize;
@@ -2145,6 +2302,8 @@ computeContentVersion().then(version => {
 
 // 批次单后端定时拉取：页面关闭后仍持续获取，并把结束的批次归档为历史
 batch.startBatchPolling();
+// 历史批次补全队列：与轮询分开启动，避免轮询被关掉时补全也停
+try { batch.startHistoryBackfill(); } catch (e) { /* 忽略 */ }
 
 if (FRONTEND_URL) {
   setInterval(async () => {
@@ -2226,7 +2385,12 @@ const FEATURE_META_KEYS = {
   replenishQuery: 'feature:replenish_query',
   moveQuery: 'feature:move_query',
   flowQuery: 'feature:flow_query',
-  labourQuery: 'feature:labour_query'
+  backupQuery: 'feature:backup_query',
+  flowMoveJump: 'feature:flow_move_jump',
+  labourQuery: 'feature:labour_query',
+  staffQuery: 'feature:staff_query',
+  staffIndicators: 'feature:staff_indicators',
+  staffResources: 'feature:staff_resources'
 };
 
 function getFeatureFlags() {
@@ -2235,7 +2399,12 @@ function getFeatureFlags() {
     replenishQuery: getMeta(FEATURE_META_KEYS.replenishQuery, '1') !== '0',
     moveQuery: getMeta(FEATURE_META_KEYS.moveQuery, '1') !== '0',
     flowQuery: getMeta(FEATURE_META_KEYS.flowQuery, '1') !== '0',
-    labourQuery: getMeta(FEATURE_META_KEYS.labourQuery, '1') !== '0'
+    backupQuery: getMeta(FEATURE_META_KEYS.backupQuery, '1') !== '0',
+    flowMoveJump: getMeta(FEATURE_META_KEYS.flowMoveJump, '1') !== '0',
+    labourQuery: getMeta(FEATURE_META_KEYS.labourQuery, '1') !== '0',
+    staffQuery: getMeta(FEATURE_META_KEYS.staffQuery, '1') !== '0',
+    staffIndicators: getMeta(FEATURE_META_KEYS.staffIndicators, '0') !== '0',
+    staffResources: getMeta(FEATURE_META_KEYS.staffResources, '0') !== '0'
   };
 }
 
@@ -2259,8 +2428,23 @@ app.put('/api/features', requireAdmin, (req, res) => {
   if (typeof body.flowQuery === 'boolean') {
     setMeta(FEATURE_META_KEYS.flowQuery, body.flowQuery ? '1' : '0');
   }
+  if (typeof body.backupQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.backupQuery, body.backupQuery ? '1' : '0');
+  }
+  if (typeof body.flowMoveJump === 'boolean') {
+    setMeta(FEATURE_META_KEYS.flowMoveJump, body.flowMoveJump ? '1' : '0');
+  }
   if (typeof body.labourQuery === 'boolean') {
     setMeta(FEATURE_META_KEYS.labourQuery, body.labourQuery ? '1' : '0');
+  }
+  if (typeof body.staffQuery === 'boolean') {
+    setMeta(FEATURE_META_KEYS.staffQuery, body.staffQuery ? '1' : '0');
+  }
+  if (typeof body.staffIndicators === 'boolean') {
+    setMeta(FEATURE_META_KEYS.staffIndicators, body.staffIndicators ? '1' : '0');
+  }
+  if (typeof body.staffResources === 'boolean') {
+    setMeta(FEATURE_META_KEYS.staffResources, body.staffResources ? '1' : '0');
   }
   const flags = getFeatureFlags();
   logAction(req, 'update_features', 'settings', flags);
@@ -2879,9 +3063,9 @@ app.get('/api/stats/query-records', requireAdmin, (req, res) => {
   });
 });
 
-// UMS 接口 IP 限流：每个接口同一 IP 默认每 5 秒最多 1 次（外部接口调用 + 写库保护）
+// UMS 接口 IP 限流：每个接口同一 IP 默认每 3 秒最多 1 次（外部接口调用 + 写库保护）
 // 按接口分桶，避免「先 ums-search 再 ums-fetch」的正常流程被互相挤掉
-const UMS_RATE_WINDOW_MS = 5000;
+const UMS_RATE_WINDOW_MS = 3000;
 // 单人保存（手动点击）：同一设备 3 秒 1 次，避免连续保存时被过度拦截
 const SINGLE_SAVE_WINDOW_MS = 3000;
 // 批量应用：逐人请求（前端 800–1600ms 节奏），窗口需明显小于该间隔
@@ -2982,6 +3166,46 @@ app.get('/api/products/ums-search', async (req, res) => {
   res.json({ success: true, found: true, items: result.items });
 });
 
+// 商品解析：条码/编码 → 真正的 skuCode + 部门名
+// 库存接口要求 skuCode 是「商品编码」（不是条码）、deptNo 必须与商品所属部门一致，
+// 否则会返回空列表（表现为「本系统无库存，实际有」）；补货/移库/流水接口同样只认 skuCode。
+async function resolveProductSku(input) {
+  const key = String(input || '').trim();
+  if (!key) return { code: '', deptName: '', name: '', source: 'empty' };
+
+  let code = '', deptName = '', name = '', source = 'input';
+  // ① 本地商品库（维护过的最准）
+  try {
+    const local = productsStore.query(key);
+    const p = (local && local.product) || null;
+    if (p) {
+      code = String(p.code || '').trim();
+      deptName = String(p.deptName || '').trim();
+      name = String(p.name || '').trim();
+      if (code) source = 'local';
+    }
+  } catch (e) { /* 忽略 */ }
+
+  // ② 本地缺失编码或部门 → 问 UMS（searchItems 支持条码/编码/名称）
+  if (!code || !deptName) {
+    try {
+      const r = await ums.searchItems(key, 10);
+      const items = (r && r.ok && Array.isArray(r.items)) ? r.items : [];
+      let pick = items.find(function (it) {
+        return String(it.barcode || '').trim() === key || String(it.code || '').trim() === key;
+      }) || (items.length === 1 ? items[0] : null);
+      if (pick) {
+        if (!code && pick.code) code = String(pick.code).trim();
+        if (!deptName && pick.deptName) deptName = String(pick.deptName).trim();
+        if (!name && pick.name) name = String(pick.name).trim();
+        if (code && source === 'input') source = 'ums';
+      }
+    } catch (e) { /* 忽略：解析失败仍按原输入查询 */ }
+  }
+
+  return { code: code || key, deptName: deptName, name: name, source: source };
+}
+
 // 库存查询（公开，只读，不写库）：供首页商品信息面板的「库存查询」按钮调用
 app.get('/api/products/ums-stock', async (req, res) => {
   const input = String(req.query.input || '').trim();
@@ -2993,14 +3217,36 @@ app.get('/api/products/ums-stock', async (req, res) => {
   }
   if (umsRateLimited(req, res, 'stock')) return;
 
-  // deptNo 必须与商品实际所属部门一致：取本地商品库维护的「部门」按映射解析，
-  // 未维护/未命中时由 queryStock 兜底为「其他部门」(540104)
-  const local = productsStore.query(input);
-  const deptName = (local && local.product && local.product.deptName) || '';
-  const skuCode = (local && local.product && local.product.code) || input;
-  const skuName = (local && local.product && local.product.name) || '';
+  // 条码 → 商品编码 + 部门：库存接口只认 skuCode，且 deptNo 错就返回空
+  const resolved = await resolveProductSku(input);
+  const deptName = resolved.deptName || '';
+  const skuCode = resolved.code || input;
+  const skuName = resolved.name || '';
 
-  const result = await ums.queryStock(input, deptName);
+  let result = await ums.queryStock(skuCode, deptName);
+  // 本地维护的部门可能过期（商品调过部门）：查到 0 条时用 UMS 的部门名再试一次
+  if (result.ok && resolved.source === 'local') {
+    const stockData0 = (result.stock && result.stock.data) || {};
+    const empty0 = !((stockData0.isSaleList || []).length + (stockData0.noSaleList || []).length);
+    if (empty0) {
+      try {
+        const r2 = await ums.searchItems(skuCode, 5);
+        const items = (r2 && r2.ok && Array.isArray(r2.items)) ? r2.items : [];
+        const pick = items.find(function (it) { return String(it.code || '').trim() === skuCode; }) || items[0];
+        const altDept = pick && String(pick.deptName || '').trim();
+        if (altDept && altDept !== deptName) {
+          const retry = await ums.queryStock(skuCode, altDept);
+          const d2 = (retry.stock && retry.stock.data) || {};
+          if (((d2.isSaleList || []).length + (d2.noSaleList || []).length) > 0) {
+            result = retry;
+            deptName = altDept;
+            resolved.deptName = altDept;
+            resolved.source = 'ums-retry';
+          }
+        }
+      } catch (e) { /* 忽略：保留原结果 */ }
+    }
+  }
   if (!result.ok) {
     recordQueryLog(req, {
       type: 'stock', input: input, skuCode: skuCode, skuName: skuName, deptName: deptName,
@@ -3020,7 +3266,8 @@ app.get('/api/products/ums-stock', async (req, res) => {
       stockData.shopCode ? '门店 ' + stockData.shopCode : '',
       stockDeptName ? '部门 ' + stockDeptName : ''
     ].filter(Boolean).join(' · '),
-    result: '可售 ' + saleCount + ' 条 · 不可售 ' + noSaleCount + ' 条'
+    result: '可售 ' + saleCount + ' 条 · 不可售 ' + noSaleCount + ' 条' +
+      (resolved.source && resolved.source !== 'local' ? '（' + resolved.source + ' 解析 ' + skuCode + ' / ' + (deptName || '默认部门') + '）' : '')
   });
   res.json({ success: true, found: true, deptName: stockDeptName, stock: result.stock });
 });
@@ -3041,9 +3288,10 @@ app.get('/api/products/ums-replenish', async (req, res) => {
   }
   if (umsRateLimited(req, res, 'replenish')) return;
 
-  // 接口的 skuCode 是商品编码：本地命中时优先用库里的编码，否则原样传入（也支持短条码）
+  // 接口的 skuCode 是商品编码：条码/编码都先解析成商品编码
   const local = productsStore.query(input);
-  const skuCode = (local && local.product && local.product.code) || input;
+  const resolved = await resolveProductSku(input);
+  const skuCode = resolved.code || input;
 
   const normDate = (v) => {
     const s = String(v || '').trim();
@@ -3142,9 +3390,10 @@ app.get('/api/products/ums-move-records', async (req, res) => {
   }
   if (umsRateLimited(req, res, 'move')) return;
 
-  // 移库接口只接受商品编码（不支持条码）：本地命中时优先用库里的编码，否则原样传入
+  // 移库接口只接受商品编码（不支持条码）：先解析成商品编码
   const local = productsStore.query(input);
-  const skuCode = (local && local.product && local.product.code) || input;
+  const resolved = await resolveProductSku(input);
+  const skuCode = resolved.code || input;
 
   const normDate = (v) => {
     const s = String(v || '').trim();
@@ -3237,10 +3486,11 @@ app.get('/api/products/ums-flow-records', async (req, res) => {
   }
   if (umsRateLimited(req, res, 'flow')) return;
 
-  // 流水接口只接受商品编码：本地命中时优先用库里的编码，否则原样传入
+  // 流水接口只接受商品编码：先解析成商品编码
   const local = productsStore.query(input);
-  const skuCode = (local && local.product && local.product.code) || input;
-  const deptName = (local && local.product && local.product.deptName) || '';
+  const resolved = await resolveProductSku(input);
+  const skuCode = resolved.code || input;
+  const deptName = resolved.deptName || (local && local.product && local.product.deptName) || '';
 
   const normDate = (v) => {
     const s = String(v || '').trim();
@@ -3505,12 +3755,371 @@ app.get('/api/batch/pick-status', requireLabourAccess, async (req, res) => {
   });
 });
 
+// GET /api/batch/task-stat?refresh=1：非生产看板任务统计（补货 / 预留 / 后场补后场 等）
+// 上游 production-board 的 /nonprodBoard/queryTaskStat，只读；服务端缓存 10 秒
+app.get('/api/batch/task-stat', requireLabourAccess, async (req, res) => {
+  try {
+    const result = await batch.queryTaskStat(req.query.refresh === '1');
+    if (!result.ok) return res.json({ success: false, message: result.message || '查询任务统计失败', reason: result.reason || '' });
+    res.json({
+      success: true,
+      at: result.at,
+      merchantCode: result.merchantCode,
+      shopCode: result.shopCode,
+      items: result.items,
+      summary: result.summary
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '查询任务统计失败：' + err.message });
+  }
+});
+
 // GET /api/batch/orders/:batchOrderNo?refresh=1：批次 → 拣货单 / SKU 明细
 // 点击批次行时才请求上游，同样缓存 15 秒
 app.get('/api/batch/orders/:batchOrderNo', requireLabourAccess, async (req, res) => {
   const result = await batch.queryBatchRelation(req.params.batchOrderNo, { refresh: req.query.refresh === '1' });
   if (!result.ok) return res.json({ success: false, message: result.message || '查询批次明细失败', reason: result.reason || '' });
   res.json({ success: true, data: result.data, fetchedAt: result.fetchedAt, cached: !!result.cached });
+});
+
+// GET /api/batch/search-item?q=商品编码或名称：检索商品（UMS querySearchItemWithCargoOwner），用于输入提示
+app.get('/api/batch/search-item', requireLabourAccess, async (req, res) => {
+  try {
+    const result = await batch.searchItems(req.query.q, { refresh: req.query.refresh === '1' });
+    if (!result.ok) {
+      return res.json({ success: false, message: result.message || '商品检索失败', reason: result.reason || '' });
+    }
+    res.json({
+      success: true,
+      query: result.query,
+      total: result.total,
+      items: result.items,
+      fetchedAt: result.fetchedAt,
+      cached: !!result.cached
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '商品检索失败：' + err.message });
+  }
+});
+
+// GET /api/batch/by-item?code=商品编码或名称&startDate=&endDate=：直接查 UMS 拣货单接口，按批次汇总
+app.get('/api/batch/by-item', requireLabourAccess, async (req, res) => {
+  try {
+    const result = await batch.searchBatchesByItem(req.query.code, {
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
+      num: req.query.num,
+      refresh: req.query.refresh === '1'
+    });
+    if (!result.ok) {
+      return res.json({ success: false, message: result.message || '按商品查批次失败', reason: result.reason || '' });
+    }
+    res.json({
+      success: true,
+      itemCode: result.itemCode,
+      query: result.query,
+      resolvedItem: result.resolvedItem,
+      candidates: result.candidates || 0,
+      startDate: result.startDate,
+      endDate: result.endDate,
+      total: result.total,
+      pages: result.pages,
+      batchCount: result.batchCount,
+      batches: result.batches,
+      fetchedAt: result.fetchedAt,
+      cached: !!result.cached
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '按商品查批次失败：' + err.message });
+  }
+});
+
+// GET /api/batch/by-sku?q=商品编码或名称：扫描实时批次明细，找出包含该商品的批次
+app.get('/api/batch/by-sku', requireLabourAccess, async (req, res) => {
+  try {
+    const nos = String(req.query.nos || '')
+      .split(',')
+      .map(function (x) { return x.trim(); })
+      .filter(Boolean)
+      .slice(0, 200);
+    const result = await batch.searchBatchesBySku(req.query.q, {
+      limit: req.query.limit,
+      nos: nos,
+      refresh: req.query.refresh === '1'
+    });
+    if (!result.ok) {
+      return res.json({ success: false, message: result.message || '按商品查批次失败', reason: result.reason || '' });
+    }
+    res.json({
+      success: true,
+      query: result.query,
+      total: result.total,
+      scanned: result.scanned,
+      failed: result.failed,
+      truncated: !!result.truncated,
+      scannedScope: result.scannedScope || 'all',
+      matchedCount: result.matchedCount,
+      matched: result.matched,
+      fetchedAt: result.fetchedAt,
+      cached: !!result.cached
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '按商品查批次失败：' + err.message });
+  }
+});
+
+// ====== 班组状态修改记录（staff_logs） ======
+const MAX_STAFF_LOGS = 5000;
+const STAFF_LOG_FILTER_SQL =
+  `WHERE (@userId = '' OR user_id = @userId)
+     AND (@kw = '' OR person_name LIKE @kw ESCAPE '\\' OR user_id LIKE @kw ESCAPE '\\'
+       OR from_status LIKE @kw ESCAPE '\\' OR from_text LIKE @kw ESCAPE '\\'
+       OR to_status LIKE @kw ESCAPE '\\' OR to_text LIKE @kw ESCAPE '\\'
+       OR operator LIKE @kw ESCAPE '\\' OR ip LIKE @kw ESCAPE '\\')`;
+const dbInsStaffLog = db.prepare(
+  'INSERT INTO staff_logs (time, user_id, person_name, from_status, from_text, to_status, to_text, operator, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+const dbPruneStaffLog = db.prepare(
+  'DELETE FROM staff_logs WHERE id <= (SELECT MAX(id) FROM staff_logs) - ?'
+);
+const dbSelStaffLogs = db.prepare(
+  `SELECT id, time, user_id, person_name, from_status, from_text, to_status, to_text, operator, ip
+   FROM staff_logs ${STAFF_LOG_FILTER_SQL} ORDER BY id DESC LIMIT @limit OFFSET @offset`
+);
+const dbCntStaffLogs = db.prepare(`SELECT COUNT(*) AS c FROM staff_logs ${STAFF_LOG_FILTER_SQL}`);
+
+let staffLogInsertCount = 0;
+// 写入一条班组状态修改记录（修改成功后调用；失败只打日志，不影响修改结果）
+function recordStaffLog(req, entry) {
+  try {
+    dbInsStaffLog.run(
+      new Date().toISOString(),
+      String(entry.userId || ''),
+      String(entry.personName || ''),
+      String(entry.fromStatus || ''),
+      String(entry.fromText || ''),
+      String(entry.toStatus || ''),
+      String(entry.toText || ''),
+      String(entry.operator || ''),
+      getClientIp(req)
+    );
+    staffLogInsertCount++;
+    if (staffLogInsertCount % 50 === 0) dbPruneStaffLog.run(MAX_STAFF_LOGS);
+  } catch (err) {
+    console.error('[staff-log] 写入修改记录失败:', err.message);
+  }
+}
+
+// 班组状态修改记录（鉴权；管理面板用，不受班组功能开关影响）
+app.get('/api/staff/logs', requireAdmin, (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page) || 1);
+  const pageSize = Math.max(1, Math.min(200, parseInt(req.query.pageSize) || 20));
+  const keyword = String(req.query.keyword || '').trim();
+  const userId = String(req.query.userId || '').trim();
+  const params = {
+    userId: userId,
+    kw: keyword ? escapeLikeKeyword(keyword) : '',
+    limit: pageSize,
+    offset: (page - 1) * pageSize
+  };
+  try {
+    const total = dbCntStaffLogs.get(params).c;
+    const rows = dbSelStaffLogs.all(params).map(r => ({
+      id: r.id,
+      time: r.time,
+      userId: r.user_id,
+      personName: r.person_name,
+      fromStatus: r.from_status,
+      fromText: r.from_text,
+      toStatus: r.to_status,
+      toText: r.to_text,
+      operator: r.operator,
+      ip: r.ip
+    }));
+    res.json({
+      success: true,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+      data: rows
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取班组状态修改记录失败：' + err.message });
+  }
+});
+
+// ====== 班组工作状态 / 派工回收指标（生产看板 getDispatchRecoverIndicators）======
+// 整体功能开关：管理页「班组状态」关闭后，所有 /api/staff/* 一律拒绝
+function requireLabaccessGate(req, res, next) {
+  if (!getFeatureFlags().staffQuery) {
+    return res.status(403).json({
+      success: false,
+      code: 'feature-disabled',
+      message: '管理员已关闭「班组状态」功能'
+    });
+  }
+  return requireLabourAccess(req, res, next);
+}
+
+// GET /api/staff/indicators?refresh=1：人员状态 + 回收率，服务端缓存 10 秒
+app.get('/api/staff/indicators', requireLabaccessGate, async (req, res) => {
+  const flags = getFeatureFlags();
+  const result = await staff.queryIndicators({
+    refresh: req.query.refresh === '1',
+    persisted: req.query.persisted === '1',
+    // 基础功能只要工作状态：这两个接口默认关闭，由管理页开关决定
+    indicators: flags.staffIndicators,
+    resources: flags.staffResources
+  });
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询班组状态失败', reason: result.reason || '' });
+  res.json({
+    success: true,
+    shopCode: result.shopCode,
+    merchantCode: result.merchantCode,
+    dispatchEnable: result.dispatchEnable,
+    dispatchSuccessRate: result.dispatchSuccessRate,
+    staff: result.staff,
+    counts: result.counts,
+    total: result.total,
+    fetchedAt: result.fetchedAt,
+    savedAt: result.savedAt || null,
+    stale: !!result.stale,
+    staleReason: result.staleReason || '',
+    persisted: !!result.persisted,
+    cached: !!result.cached
+  });
+});
+
+// GET /api/staff/non-production?refresh=1：非生产状态（小休 / 离开 / 最后工种），服务端缓存 15 秒
+// 上游：POST {STAFF_CONFIG_URL}（全员当前状态）+ GET {STAFF_STATUS_URL}（按工种分组）
+app.get('/api/staff/non-production', requireLabaccessGate, async (req, res) => {
+  try {
+    const result = await staff.queryNonProduction({ refresh: req.query.refresh === '1' });
+    if (!result.ok) {
+      return res.status(502).json({ success: false, message: result.message || '读取非生产状态失败', reason: result.reason || '' });
+    }
+    res.json({
+      success: true,
+      fetchedAt: result.fetchedAt,
+      counts: result.counts,
+      items: result.items,
+      byTask: result.byTask,
+      statusOk: !!result.statusOk,
+      statusMessage: result.statusMessage || '',
+      cached: !!result.cached
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取非生产状态失败：' + err.message });
+  }
+});
+
+// ====== 仓内单据查询（后备任务 / 上架单）======
+// 接口未配置时返回 reason=unconfigured（页面会提示「待接入接口」）
+app.get('/api/storehouse/status', requireLabourAccess, (req, res) => {
+  res.json({ success: true, kinds: storehouse.status() });
+});
+
+app.get('/api/storehouse/:kind', requireLabourAccess, async (req, res) => {
+  // 后备任务受「功能开关」控制（关闭后禁止调用）
+  if (req.params.kind === 'backup' && !getFeatureFlags().backupQuery) {
+    return res.status(403).json({ success: false, message: '后备任务功能已关闭', reason: 'feature-off' });
+  }
+  try {
+    const result = await storehouse.query(req.params.kind, req.query);
+    if (!result.ok) {
+      return res.json({ success: false, message: result.message || '查询失败', reason: result.reason || '' });
+    }
+    res.json({
+      success: true,
+      kind: result.kind,
+      label: result.label,
+      rows: result.rows,
+      total: result.total,
+      params: result.params,
+      serverPaged: !!result.serverPaged,
+      pageIndex: result.pageIndex,
+      pageSize: result.pageSize,
+      fetchedAt: result.fetchedAt
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: '查询失败：' + err.message });
+  }
+});
+
+// GET /api/staff/fuzzy-users?name=：班组里找不到的人，用 UMS 用户中心模糊搜（返回 name / key / gcuid）
+app.get('/api/staff/fuzzy-users', requireLabaccessGate, async (req, res) => {
+  try {
+    const name = String(req.query.name || '').trim();
+    if (name.length < 2) return res.json({ success: false, message: '至少输入 2 个字符', reason: 'param' });
+    const result = await labour.queryUsersByName(name);
+    if (!result.ok) return res.json({ success: false, message: result.message || 'UMS 姓名搜索失败', reason: result.reason || '' });
+    res.json({ success: true, name: name, items: result.items || [], total: (result.items || []).length });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'UMS 姓名搜索失败：' + err.message });
+  }
+});
+
+// GET /api/staff/status/:id：单人工作状态（1 工作中 / 0 小休）
+app.get('/api/staff/status/:id', requireLabaccessGate, async (req, res) => {
+  const result = await staff.queryWorkerState(req.params.id);
+  if (!result.ok) return res.json({ success: false, message: result.message || '查询工作状态失败', reason: result.reason || '' });
+  res.json({ success: true, status: result.status, state: result.state, taskCode: result.taskCode });
+});
+
+// GET /api/staff/history?limit=50：最近的工作状态变更（来自长期存档，保留 60 天）
+app.get('/api/staff/history', requireLabaccessGate, (req, res) => {
+  const items = staff.queryEvents({ limit: req.query.limit });
+  res.json({ success: true, items, total: items.length });
+});
+
+// POST /api/staff/state：修改某人工作状态 { groupCompanyUserId, userState(0小休/1工作中) }
+// 会真实改变现场人员状态，前端必须二次确认；这里额外记录审计日志
+app.post('/api/staff/state', requireLabaccessGate, async (req, res) => {
+  if (!getFeatureFlags().staffQuery) {
+    return res.status(403).json({
+      success: false,
+      code: 'feature-disabled',
+      message: '管理员已关闭「班组状态」功能'
+    });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const id = String(body.groupCompanyUserId || '').trim();
+  const state = Number(body.userState);
+  // 前值优先用前端当前行状态；缺失时回落到本地存档，尽量不写空记录
+  const snap = staff.getSnapshotEntry(id);
+  const beforeStatus = String(body.beforeStatus || '').trim() || (snap && snap.statusCode) || '';
+  const beforeText = String(body.beforeStatusText || '').trim() || (snap && snap.statusText) || '';
+  const personName = String(body.name || '').trim() || (snap && snap.name) || '';
+  const result = await staff.setWorkerState(id, state, {
+    shopCode: body.shopCode ? String(body.shopCode) : '',
+    merchantCode: body.merchantCode ? String(body.merchantCode) : ''
+  });
+  if (!result.ok) return res.json({ success: false, message: result.message || '修改工作状态失败', reason: result.reason || '' });
+  const actor = String(req.get('X-Device-Id') || '').slice(0, 16) || 'admin';
+  console.log('[staff] ' + new Date().toISOString() + ' 设备 ' + actor + ' 将 ' + id + ' 设为 ' + (state === 0 ? '小休' : '工作中'));
+  const toStatus = state === 0 ? 'not_working' : 'working';
+  const toText = state === 0 ? '小休' : '工作中';
+  const operator = labourOperator(req);
+  recordStaffLog(req, {
+    userId: id,
+    personName: personName,
+    fromStatus: beforeStatus,
+    fromText: beforeText,
+    toStatus: toStatus,
+    toText: toText,
+    operator: operator
+  });
+  logAction(req, 'set_staff_state', 'staff', {
+    userId: id,
+    name: personName,
+    fromStatus: beforeStatus,
+    fromText: beforeText,
+    toStatus: toStatus,
+    toText: toText,
+    operator: operator
+  });
+  res.json({ success: true, userState: result.userState });
 });
 
 // GET /api/batch/poll/status：后端定时拉取状态（cookie 失效降频 / 关闭）
@@ -3525,8 +4134,198 @@ app.post('/api/batch/poll/resume', requireAdmin, (req, res) => {
   res.json(Object.assign({ success: true }, batch.pollStatus()));
 });
 
+// ====== 拣货效率系统：手动取数（POST /api/ums/fetch）======
+// 与效率统计同源策略：?src=ip → http://8.137.63.172:3001/api，src=domain → 域名侧
+
+// POST /api/batch/efficiency/fetch：{ startDate?, endDate?, incremental? } → 触发上游取数（202 后台跑）
+app.post('/api/batch/efficiency/fetch', requireLabourAccess, async (req, res) => {
+  const body = req.body || {};
+  const src = String(req.query.src || body.src || '') === 'ip' ? 'ip' : 'domain';
+  const today = (function () {
+    const d = new Date(Date.now() + 8 * 3600000);
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+  })();
+  const startDate = String(body.startDate || today).trim().slice(0, 10);
+  const endDate = String(body.endDate || startDate).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    return res.status(400).json({ success: false, message: '日期格式应为 YYYY-MM-DD' });
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let r, text;
+    try {
+      r = await fetch(effBaseOf(src) + '/ums/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ startDate: startDate, endDate: endDate, incremental: !!body.incremental }),
+        signal: controller.signal
+      });
+      text = await r.text();
+    } finally {
+      clearTimeout(timer);
+    }
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { data = null; }
+    if (r.status === 202 && data && data.started) {
+      // 触发成功：清掉本机效率缓存，让下一次刷新读到新数据
+      effCache.delete(src);
+      logAction(req, 'efficiency_fetch', 'batch', { src: src, range: data.range || (startDate + ' ~ ' + endDate) });
+      return res.json({ success: true, started: true, src: src, range: data.range || '', progress: data.progress || null });
+    }
+    const msg = (data && (data.error || data.message)) || ('上游返回 HTTP ' + r.status);
+    return res.status(r.status === 429 ? 429 : 400).json({
+      success: false,
+      src: src,
+      status: r.status,
+      message: msg,
+      waitSec: data && data.waitSec,
+      nextAutoAt: data && data.nextAutoAt
+    });
+  } catch (err) {
+    res.status(502).json({ success: false, src: src, message: '触发取数失败：' + (err.message || '网络异常') });
+  }
+});
+
+// GET /api/batch/efficiency/progress?src=ip：取数进度 / 最近一次结果（透传上游 /api/ums/result）
+app.get('/api/batch/efficiency/progress', requireLabourAccess, async (req, res) => {
+  const src = String(req.query.src || '') === 'ip' ? 'ip' : 'domain';
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let result = null, config = null;
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch(effBaseOf(src) + '/ums/result', { headers: { 'Accept': 'application/json' }, signal: controller.signal }),
+        fetch(effBaseOf(src) + '/ums/config', { headers: { 'Accept': 'application/json' }, signal: controller.signal })
+      ]);
+      result = await r1.json().catch(() => null);
+      const cfg = await r2.json().catch(() => null);
+      // 只回传进度相关的少量字段
+      const auto = (cfg && cfg.auto) || {};
+      config = {
+        auto: {
+          enabled: !!auto.enabled, ok: auto.ok, at: auto.at || '', error: auto.error || '',
+          records: Number(auto.records) || 0, added: Number(auto.added) || 0,
+          nextAt: auto.nextAt || '', intervalMin: Number(auto.intervalMin) || 0
+        },
+        range: (cfg && cfg.range) || null,
+        cookieSet: !!(cfg && cfg.cookieSet)
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+    res.json({ success: true, src: src, result: result, config: config, fetchedAt: Date.now() });
+  } catch (err) {
+    res.json({ success: false, src: src, message: '获取进度失败：' + (err.message || '网络异常') });
+  }
+});
+
 // GET /api/batch/history：历史批次（定时拉取时归档「刚消失」的批次）
 // 不带 page → 返回全部（兼容旧前端）；带 page/pageSize/picker/packer/orderNo/tunnel → 服务端筛选 + 分页
+// GET /api/batch/efficiency?refresh=1：拣货效率（取「拣货效率系统」/api/latest 的汇总口径）
+// 上游：PICKING_EFFICIENCY_API（默认 https://api.yjmc.xyz/hpe/api）；服务端缓存 60 秒
+// 与插件「接口地址」切换保持同步：IP 预设 → IP 上的效率服务；域名预设 → 域名上的效率服务
+const EFF_BASE_DOMAIN = (process.env.PICKING_EFFICIENCY_API || 'https://api.yjmc.xyz/hpe/api').replace(/\/+$/, '');
+const EFF_BASE_IP = (process.env.PICKING_EFFICIENCY_API_IP || 'http://8.137.63.172:3001/api').replace(/\/+$/, '');
+function effBaseOf(src) { return String(src || '') === 'ip' ? EFF_BASE_IP : EFF_BASE_DOMAIN; }
+const effCache = new Map(); // src -> { at, data }
+app.get('/api/batch/efficiency', requireLabourAccess, async (req, res) => {
+  const force = String(req.query.refresh || '') === '1';
+  const src = String(req.query.src || '') === 'ip' ? 'ip' : 'domain';
+  const effRaw = effCache.get(src);
+  if (!force && effRaw && effRaw.data && Date.now() - effRaw.at < 60000) {
+    return res.json(Object.assign({ success: true, cached: true }, effRaw.data));
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let payload = null;
+    try {
+      // EFF_BASE_* 已包含 /api 前缀（域名 https://api.yjmc.xyz/hpe/api；IP http://8.137.63.172:3001/api）
+      const r = await fetch(effBaseOf(src) + '/latest', {
+        headers: { 'Accept': 'application/json', 'User-Agent': 'HemaPortal-Plugin/1.0' },
+        signal: controller.signal
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      payload = await r.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    const totals = (payload && payload.totals) || {};
+    const meta = (payload && payload.meta) || {};
+    // 前场 / 后场分开统计（上游 byJobType：前场合流 / 后场合流）
+    const pickType = function (kw) {
+      const list = Array.isArray(payload && payload.byJobType) ? payload.byJobType : [];
+      const hit = list.find(it => String((it && it.name) || '').indexOf(kw) >= 0);
+      return hit ? { rows: Number(hit.rows) || 0, qty: Number(hit.qty) || 0, hours: Number(hit.hours) || 0, eff: Number(hit.eff) || 0 } : null;
+    };
+    const data = {
+      date: meta.date || (Array.isArray(meta.dates) ? meta.dates[meta.dates.length - 1] : '') || '',
+      rows: Number(totals.rows) || 0,
+      qty: Number(totals.qty) || 0,
+      hours: Number(totals.hours) || 0,
+      eff: Number(totals.eff) || 0,
+      persons: Number(totals.persons) || 0,
+      recordCount: Number(meta.recordCount) || 0,
+      // 数据时间：数据集覆盖时段的起止（如 07:01 ~ 17:21），用于统计条小字展示
+      period: (meta && meta.period) || null,
+      periodStart: (meta && meta.period && meta.period.start) || '',
+      periodEnd: (meta && meta.period && meta.period.end) || '',
+      dataTime: (function () {
+        const p = (meta && meta.period) || {};
+        const d = meta.date || '';
+        return d && p.end ? (d + ' ' + p.end) : (d || '');
+      })(),
+      front: pickType('前场'),
+      back: pickType('后场'),
+      targets: (meta && meta.targets) || null,
+      fetchedAt: Date.now()
+    };
+    data.src = src;
+    data.base = effBaseOf(src);
+    effCache.set(src, { at: Date.now(), data: data });
+    res.json(Object.assign({ success: true, cached: false }, data));
+  } catch (err) {
+    res.json({ success: false, message: '拣货效率获取失败：' + (err.message || '网络异常') });
+  }
+});
+
+// 历史批次补全：GET 看进度，POST {action:start|stop|once} 控制队列（1~2 分钟补一条）
+app.get('/api/batch/history/backfill/rows', requireLabourAccess, (req, res) => {
+  try {
+    const kind = String(req.query.kind || 'pending').toLowerCase();
+    res.json(Object.assign({ success: true }, batch.historyBackfillRows(kind, req.query.offset, req.query.limit)));
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取补全明细失败：' + err.message });
+  }
+});
+
+app.get('/api/batch/history/backfill', requireLabourAccess, (req, res) => {
+  try {
+    res.json(Object.assign({ success: true }, batch.historyBackfillStatus()));
+  } catch (err) {
+    res.status(500).json({ success: false, message: '读取补全状态失败：' + err.message });
+  }
+});
+
+app.post('/api/batch/history/backfill', requireLabourAccess, async (req, res) => {
+  const action = String((req.body && req.body.action) || req.query.action || 'start').toLowerCase();
+  try {
+    if (action === 'stop') {
+      return res.json(Object.assign({ success: true }, batch.stopHistoryBackfill()));
+    }
+    if (action === 'once') {
+      const r = await batch.backfillOnce();
+      return res.json(Object.assign({ success: r.ok !== false }, r, { status: batch.historyBackfillStatus() }));
+    }
+    res.json(Object.assign({ success: true }, batch.startHistoryBackfill({ immediate: true })));
+  } catch (err) {
+    res.status(500).json({ success: false, message: '补全失败：' + err.message });
+  }
+});
+
 app.get('/api/batch/history', requireLabourAccess, (req, res) => {
   try {
     const result = batch.queryHistory({
@@ -3535,7 +4334,11 @@ app.get('/api/batch/history', requireLabourAccess, (req, res) => {
       picker: req.query.picker,
       packer: req.query.packer,
       orderNo: req.query.orderNo,
-      tunnel: req.query.tunnel
+      tunnel: req.query.tunnel,
+      container: req.query.container,
+      merge: req.query.merge,
+      day: req.query.day,
+      nos: String(req.query.nos || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 500)
     });
     res.json({
       success: true,
@@ -3543,7 +4346,9 @@ app.get('/api/batch/history', requireLabourAccess, (req, res) => {
       total: result.total != null ? result.total : result.items.length,
       page: result.page,
       pageSize: result.pageSize,
-      pages: result.pages
+      pages: result.pages,
+      day: result.day,
+      days: result.days
     });
   } catch (err) {
     res.status(500).json({ success: false, message: '读取历史批次失败：' + err.message });
@@ -4260,6 +5065,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log('【数据存储说明】');
   console.log(`  data.db              - SQLite 数据库（商品/黑名单/条码生成记录/公告，WAL 模式）`);
+  console.log(`  history.db           - 批次历史独立库（默认保留 3 天，HISTORY_DB_FILE / HISTORY_KEEP_DAYS 可调）`);
   console.log(`  stats.json           - 使用量统计数据（仍为 JSON）`);
   console.log(`  products*.json / *-blacklist.json / announcement.json / barcode-records.json`);
   console.log(`                         首次启动的导入源；导入后保留作为回滚备份`);

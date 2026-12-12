@@ -413,12 +413,17 @@ async function queryUsersByName(keyword) {
 
   const data = result.data || {};
   const list = Array.isArray(data.info) ? data.info : [];
-  const items = list.map(it => ({
-    code: String((it && it.code) || ''),
-    key: String((it && it.key) || ''),
-    name: String((it && it.value) || ''),
-    disable: it && it.disable === true
-  })).filter(it => it.name);
+  const items = list.map(it => {
+    const code = String((it && it.code) || '');
+    return {
+      code: code,
+      // GCUID：UMS 返回的 code 去掉前缀 acc（如 acc4eb3…1b → 4eb3…1b）
+      gcuid: code.replace(/^acc/, ''),
+      key: String((it && it.key) || ''),
+      name: String((it && it.value) || ''),
+      disable: it && it.disable === true
+    };
+  }).filter(it => it.name);
 
   userCache.set(name, { at: Date.now(), items: items });
   // 简单上限，避免长时间运行占用过多内存

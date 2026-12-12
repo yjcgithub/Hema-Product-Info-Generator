@@ -765,6 +765,8 @@ function tryShowNextBanner() {
 
 // 拉取并展示多条公告（横幅全量堆叠；弹窗按顺序只弹第一条未读）
 function checkAnnouncement() {
+    // 被其它页面以 iframe 嵌入时不重复弹公告（window.__HEP_NO_ANNOUNCEMENT__）
+    if (typeof window !== 'undefined' && window.__HEP_NO_ANNOUNCEMENT__) return;
     fetch(API_BASE + '/announcement')
         .then(function (r) { return r.json(); })
         .then(function (data) {

@@ -2588,10 +2588,50 @@ function bindEvents() {
     dom.cancelBtn.addEventListener('click', closeEditor);
 }
 
+// ====== 页签：劳动能力 / 班组状态 ======
+function initPageTabs() {
+    const tabs = document.getElementById('pageTabs');
+    const labourPane = document.getElementById('labourPane');
+    const staffPane = document.getElementById('staffPane');
+    const staffTab = document.getElementById('staffTab');
+    const frame = document.getElementById('staffFrame');
+    if (!tabs || !labourPane || !staffPane) return;
+
+    function select(key) {
+        Array.prototype.forEach.call(tabs.querySelectorAll('.page-tab'), function (b) {
+            b.classList.toggle('active', b.getAttribute('data-tab') === key);
+        });
+        labourPane.style.display = key === 'labour' ? '' : 'none';
+        staffPane.style.display = key === 'staff' ? '' : 'none';
+        // 首次切到班组状态时才加载 iframe（省一次请求）
+        if (key === 'staff' && frame && frame.getAttribute('src').indexOf('staff.html') < 0) {
+            frame.setAttribute('src', frame.getAttribute('data-src'));
+        }
+    }
+
+    tabs.addEventListener('click', function (e) {
+        const b = e.target.closest ? e.target.closest('.page-tab') : null;
+        if (!b || b.style.display === 'none') return;
+        select(b.getAttribute('data-tab'));
+    });
+
+    // 功能开关：管理页关掉「班组状态」时，页签不出现
+    fetch(API_BASE + '/features')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            const on = !(d && d.data && d.data.staffQuery === false);
+            if (staffTab) staffTab.style.display = on ? '' : 'none';
+            if (!on) select('labour');
+            else if (/[?&]tab=staff/.test(location.search)) select('staff');
+        })
+        .catch(function () { /* 读不到开关就不显示页签 */ });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     bindEvents();
     updateInactiveToggle();
     renderNameGroups();
     renderQuickSwitch();
     initDeviceAuth();
+    initPageTabs();
 });
